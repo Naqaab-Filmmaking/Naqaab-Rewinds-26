@@ -306,8 +306,15 @@ films.sort(key=lambda f: (f.date or "9", strip(f.title), f.director))
 for f in films:
     for k in ("title", "original", "director"): f[k] = re.sub(r"\s*[\u2014\u2015]\s*|\s+\u2013\s+", " - ", f[k]).replace("\u2013", "-")
 # A film keeps the address it had, even if its title is corrected or another film of the same name turns up, because synopses, details and corrections are filed under it.
+# data/addresses.json keeps every address ever given, for good: votes are saved under it. A film that leaves the list keeps its address too, so that no other film can inherit its votes.
+def address(t):
+    """The address a title gives, the same as address() in web/app.js."""
+    s = re.sub(r"['’ʻ`]", "", strip(t)).replace("&", " and ")
+    for x, y in (("ß", "ss"), ("ø", "o"), ("đ", "d"), ("ð", "d"), ("ł", "l"), ("ı", "i"), ("æ", "ae")): s = s.replace(x, y)
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+BOOK = ROOT / "data" / "addresses.json"; GIVEN = json.loads(BOOK.read_text(encoding="utf8")) if BOOK.exists() else {}
 had, taken = {}, set()
-for o in load("report.json") or []:
+for o in [dict(o, slug=a) for a, o in GIVEN.items()] + (load("report.json") or []):
     for k in (o["qid"], o["imdb"], (nk(o["title"]), o["director"])):
         if k: had.setdefault(k, o["slug"])
 for f in films:
@@ -315,9 +322,17 @@ for f in films:
     if s: taken.add(s)
 for f in films:
     if f.slug: continue
-    s = re.sub(r"[^a-z0-9]+", "-", strip(f.title)).strip("-") or (f.qid or "film").lower(); n = 1
-    while (a := s if n == 1 else f"{s}-{n}") in taken: n += 1
+    s = address(f.title) or "film"; n = 1
+    while (a := s if n == 1 else f"{s}-{n}") in taken or a in GIVEN: n += 1
     f["slug"] = a; taken.add(a)
+for f in films: GIVEN[f.slug] = {k: f[k] or GIVEN.get(f.slug, {}).get(k, "") for k in ("title", "director", "qid", "imdb")}
+BOOK.write_text(json.dumps(dict(sorted(GIVEN.items())), ensure_ascii=False, indent=0), encoding="utf8")
+if lost := sorted(set(GIVEN) - taken): print("addresses kept for films no longer in the list:", len(lost), lost[:10])
+PAGE = load("page_posters.json"); shown = collections.Counter(p.get("look") for p in PAGE.values())   # From the film's page on Moviebuff or Sacnilk. The same picture on several films is a stand-in, not a poster.
+for f in films:
+    p = PAGE.get(f.slug, {})
+    if f.poster or f.no_picture or "url" not in p or shown[p["look"]] > 1 or f.slug in FIX["not_a_poster"]: continue
+    f["poster"], f["ratio"], f["width"], f["tint"] = p["url"], p["size"][0] / p["size"][1], p["size"][0], p["colour"]; notes["posters from Moviebuff and Sacnilk"] += 1
 INDIA = load("india.json"); PEOPLE = crew.read()
 for f in films:
     if f.slug in FIX["right_director"]: f["director"] = FIX["right_director"][f.slug]; f["people"] = [x for x in f.people if x[0] != "director"]   # The list names somebody else.
@@ -330,24 +345,33 @@ for f in films:
     if 0 < f["runtime"] <= 40 or f.short or f["slug"] in FIX["short_films"]: f["genre"] = ["Short film"] + f["genre"]; notes["short films"] += 1   # Up to 40 minutes, the limit of the Academy.
     f["credited"] = crew.directors(PEOPLE, f.slug) or f.director   # The matched names, as on the people's own pages. "director" stays what the sources say, because credits.py starts from it.
 
+# The film's number on TMDB, which Letterboxd uses too. A wrong number would give one film the ratings of another, so it stays empty where the sources disagree or two films claim the same one.
+WIKIDATA = load("wd_films.json"); numbers = collections.Counter()
+for f in films:
+    told = {str(n) for n in [MORE.get(f.imdb, {}).get("tmdb"), *WIKIDATA.get(f.qid, {}).get("tmdb", [])] if str(n or "").isdigit()}
+    f["tmdb"] = int(told.pop()) if len(told) == 1 else 0; numbers[f.tmdb] += 1
+    if len(told) > 1: notes["TMDB numbers that disagree, left out"] += 1
+for f in films:
+    if f.tmdb and numbers[f.tmdb] > 1: f["tmdb"] = 0; notes["TMDB number shared by two films, left out"] += 1
+
 db = sqlite3.connect(ROOT / "data" / "movies.db")
 try: added = dict(db.execute("SELECT slug, added_on FROM movies"))
 except sqlite3.OperationalError: added = {}
 with db:
     db.executescript("""PRAGMA foreign_keys=OFF; DROP VIEW IF EXISTS all_movies; DROP TABLE IF EXISTS movie_search; DROP TABLE IF EXISTS movie_languages; DROP TABLE IF EXISTS movie_countries; DROP TABLE IF EXISTS movie_genres; DROP TABLE IF EXISTS movie_sources; DROP TABLE IF EXISTS movies;
-    CREATE TABLE movies(id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, original_title TEXT, release_date TEXT, first_shown TEXT, status TEXT NOT NULL CHECK(status IN ('Released','Upcoming','No exact date','No date listed')), director TEXT, poster_url TEXT, wikipedia_url TEXT, imdb_id TEXT, wikidata_id TEXT, wikipedia_editions INTEGER NOT NULL DEFAULT 0, language_assumed INTEGER NOT NULL DEFAULT 0, added_on TEXT NOT NULL, updated_on TEXT NOT NULL, runtime_minutes INTEGER);
+    CREATE TABLE movies(id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, original_title TEXT, release_date TEXT, first_shown TEXT, status TEXT NOT NULL CHECK(status IN ('Released','Upcoming','No exact date','No date listed')), director TEXT, poster_url TEXT, wikipedia_url TEXT, imdb_id TEXT, wikidata_id TEXT, wikipedia_editions INTEGER NOT NULL DEFAULT 0, language_assumed INTEGER NOT NULL DEFAULT 0, added_on TEXT NOT NULL, updated_on TEXT NOT NULL, runtime_minutes INTEGER, tmdb_id INTEGER UNIQUE);
     CREATE TABLE movie_languages(movie_id INTEGER NOT NULL REFERENCES movies(id), language TEXT NOT NULL, PRIMARY KEY(movie_id, language)) WITHOUT ROWID;
     CREATE TABLE movie_countries(movie_id INTEGER NOT NULL REFERENCES movies(id), country TEXT NOT NULL, PRIMARY KEY(movie_id, country)) WITHOUT ROWID;
     CREATE TABLE movie_genres(movie_id INTEGER NOT NULL REFERENCES movies(id), genre TEXT NOT NULL, PRIMARY KEY(movie_id, genre)) WITHOUT ROWID;
     CREATE TABLE movie_sources(movie_id INTEGER NOT NULL REFERENCES movies(id), source TEXT NOT NULL, PRIMARY KEY(movie_id, source)) WITHOUT ROWID;""")
     for i, f in enumerate(films, 1):
         f["id"] = i
-        db.execute("INSERT INTO movies VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (i, f.slug, f.title, f.original or None, f.date or None, f.first or None, f.status, f.credited or None, f.poster or None, f.wiki or None, f.imdb or None, f.qid or None, f.known, f.assumed or 0, added.get(f.slug, TODAY), TODAY, f.runtime or None))
+        db.execute("INSERT INTO movies VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (i, f.slug, f.title, f.original or None, f.date or None, f.first or None, f.status, f.credited or None, f.poster or None, f.wiki or None, f.imdb or None, f.qid or None, f.known, f.assumed or 0, added.get(f.slug, TODAY), TODAY, f.runtime or None, f.tmdb or None))
         for t, k in (("languages", "langs"), ("countries", "countries"), ("genres", "genre"), ("sources", "src")): db.executemany(f"INSERT OR IGNORE INTO movie_{t} VALUES(?,?)", [(i, v) for v in f[k]])
     db.executescript("""CREATE INDEX idx_movies_title ON movies(title COLLATE NOCASE); CREATE INDEX idx_movies_date ON movies(release_date); CREATE INDEX idx_movies_status ON movies(status, release_date); CREATE INDEX idx_movies_director ON movies(director COLLATE NOCASE);
     CREATE INDEX idx_language ON movie_languages(language, movie_id); CREATE INDEX idx_country ON movie_countries(country, movie_id); CREATE INDEX idx_genre ON movie_genres(genre, movie_id); CREATE INDEX idx_source ON movie_sources(source, movie_id);
     CREATE VIRTUAL TABLE movie_search USING fts5(title, original_title, director, content='movies', content_rowid='id', tokenize='unicode61 remove_diacritics 2'); INSERT INTO movie_search(movie_search) VALUES('rebuild');
-    CREATE VIEW all_movies AS SELECT m.id, m.title, m.original_title, m.release_date, m.status, (SELECT group_concat(language, ', ') FROM movie_languages WHERE movie_id=m.id) AS languages, (SELECT group_concat(country, ', ') FROM movie_countries WHERE movie_id=m.id) AS countries, (SELECT group_concat(genre, ', ') FROM movie_genres WHERE movie_id=m.id) AS genres, m.director, m.poster_url, m.wikipedia_url, m.imdb_id FROM movies m;""")
+    CREATE VIEW all_movies AS SELECT m.id, m.title, m.original_title, m.release_date, m.status, (SELECT group_concat(language, ', ') FROM movie_languages WHERE movie_id=m.id) AS languages, (SELECT group_concat(country, ', ') FROM movie_countries WHERE movie_id=m.id) AS countries, (SELECT group_concat(genre, ', ') FROM movie_genres WHERE movie_id=m.id) AS genres, m.director, m.poster_url, m.wikipedia_url, m.imdb_id, m.tmdb_id FROM movies m;""")
 sys.path.append(str(ROOT / "taste")); import publish; TASTE = publish.read()   # What the taste model found the last time it ran.
 TOLD = load("texts.json"); LIVE = {f.slug: "film catalogue" if f.imdb and TOLD.get(f.imdb, {}).get("text") else "Wikipedia" for f in films if f.imdb and TOLD.get(f.imdb, {}).get("text") or "//en." in f.wiki}   # As in web/app.js: the catalogue first, then the English article.
 with db: publish.database(db, TASTE, {f.slug: f["id"] for f in films}); crew.database(db, PEOPLE, {f.slug: f["id"] for f in films}, LIVE)
@@ -374,11 +398,7 @@ def poster_code(f):
 def wiki_code(f):   # Only English articles: the page takes a synopsis from them when the film catalogue has none.
     m = re.fullmatch(r"https://([\w-]+)\.wikipedia\.org/wiki/(.+)", f.wiki)
     return "" if not m or m[1] != "en" else shorten(m[2].replace("~", "%7E"), quote(f.title.replace(" ", "_"), safe="/:(),!'"))
-used = collections.Counter()
-for f in page_rows:
-    s = re.sub(r"['’ʻ`]", "", strip(f.title)).replace("&", " and ")
-    for x, y in (("ß", "ss"), ("ø", "o"), ("đ", "d"), ("ð", "d"), ("ł", "l"), ("ı", "i"), ("æ", "ae")): s = s.replace(x, y)
-    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-"); used[s] += 1; f["link"] = "" if s and used[s] == 1 else f"{s or 'film'}-{used[s]}"
+for f in page_rows: f["link"] = "" if f.slug == address(f.title) else f.slug   # The page works out the usual address from the title, so only the others are written down.
 fits = lambda f: bool(f.poster) and 2 / 3 * .8 <= f.ratio <= 2 / 3 / .8   # Fills its frame, with at most a fifth trimmed off. The few others would lose their title that way.
 def tint(f):
     """The poster's top and bottom colour, each channel from 0 to 7. That is enough for a placeholder and half the weight of the full values. web/app.js turns them back into colours."""
@@ -393,7 +413,7 @@ esc = lambda s: html.escape(s, quote=True)
 def first_card(i, f):
     """The same markup as inside() in web/app.js, so the first posters show before any script has run."""
     c = hexes(tint(f)); kind = " · ".join(filter(None, (", ".join(f.langs), ", ".join(f.genre[:2]))))
-    return f'''<li data-i="{i}"><a class="card" href="#film={esc(f.link or re.sub("[^a-z0-9]+", "-", strip(f.title)).strip("-"))}"><span class="poster{"" if fits(f) else " fit"}" style="{f"--a:#{c[:3]};--b:color-mix(in srgb,#{c[:3]},#{c[3:]});--c:#{c[3:]}" if c else ""}"><img class="in" alt="" src="{esc(light(f))}" fetchpriority="{"high" if i < 4 else "auto"}"></span><span class="text"><span class="name">{esc(f.title)}</span><span class="when">{esc(kind)}</span></span></a></li>'''
+    return f'''<li data-i="{i}"><a class="card" href="#film={esc(f.slug)}"><span class="poster{"" if fits(f) else " fit"}" style="{f"--a:#{c[:3]};--b:color-mix(in srgb,#{c[:3]},#{c[3:]});--c:#{c[3:]}" if c else ""}"><img class="in" alt="" src="{esc(light(f))}" fetchpriority="{"high" if i < 4 else "auto"}"></span><span class="text"><span class="name">{esc(f.title)}</span><span class="when">{esc(kind)}</span></span></a></li>'''
 page = web("page.html").replace("/*STYLES*/", web("styles.css")).replace("/*SCRIPT*/", web("app.js"))
 # Comments and indentation are for whoever edits these files, not for visitors.
 bare = lambda t: "\n".join(x for x in (y.strip() for y in t.splitlines()) if x and not x.startswith("//") and not (x.startswith("/*") and x.endswith("*/") and x != "/*MOVIE DATA*/"))

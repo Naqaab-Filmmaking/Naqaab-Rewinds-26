@@ -1,4 +1,4 @@
-"""Wikidata. 'ids' asks the query service which films are dated 2026; 'facts' reads them through the ordinary API."""
+"""Wikidata. 'ids' asks the query service which films are dated 2026; 'facts' reads them through the ordinary API, and with --gaps reads films without an exact date again."""
 import sys, json, pathlib, collections
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from net import get
@@ -24,9 +24,11 @@ def vals(e, p): return [s["mainsnak"]["datavalue"]["value"] for s in e.get("clai
 def facts():
     known = {p["qid"] for p in load("category.json") if p.get("qid")} | {p["qid"] for p in (load("linked.json") or {}).values() if p.get("qid")}
     films = {} if fresh else load("wd_films.json")
-    want = sorted((known | set(load("wd_ids.json"))) - set(films)); print("films to read", len(want), flush=True)
+    again = {f["qid"] for f in load("report.json") if f["qid"] in films and f["status"].startswith("No ")} if "--gaps" in sys.argv else set()
+    want = sorted((known | set(load("wd_ids.json"))) - set(films) | again); print("films to read", len(want), flush=True)
     for n, batch in enumerate(entities(want, "labels|claims|sitelinks")):
         for q, e in batch.items():
+            if "missing" in e and q in films: continue
             films[q] = dict(label=label(e), date=[[v["time"][1:11], v["precision"]] for v in vals(e, "P577")], imdb=vals(e, "P345")[:1], tmdb=vals(e, "P4947")[:1], type=[v["id"] for v in vals(e, "P31")],
                 director=[v["id"] for v in vals(e, "P57")], country=[v["id"] for v in vals(e, "P495")], language=[v["id"] for v in vals(e, "P364")], genre=[v["id"] for v in vals(e, "P136")],
                 site={k[:-4].replace("_", "-"): v["title"] for k, v in e.get("sitelinks", {}).items() if k.endswith("wiki") and k not in ("commonswiki", "specieswiki", "wikidatawiki", "metawiki")})

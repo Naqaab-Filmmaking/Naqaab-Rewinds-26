@@ -21,7 +21,7 @@ The start of each script says what it reads and writes. What has been fetched st
 | What | Source |
 |---|---|
 | Films | English Wikipedia's lists and category of 2026 films, and Wikidata |
-| Posters | The film's Wikipedia article, else Metahub, the picture server of Stremio's film catalogue. A poster counts only if title, year and director agree |
+| Posters | The film's Wikipedia article, else Metahub, the picture server of Stremio's film catalogue, else the film's page on moviebuff.com or sacnilk.com. A poster counts only if title, year and director agree |
 | Credits | Those lists, the film catalogue, Wikidata, and the film's Wikipedia articles in every language. For what they leave out: moviebuff.com and, for smaller Indian films, sacnilk.com. Then what was read by hand on cinematoday.jp (Japanese films), mydramalist.com (Korean, Chinese and Philippine films), festival pages and in articles (`by-hand/details.json`) |
 | People | Name, short description and photo from Wikidata and Wikimedia Commons, with the photographer and licence |
 | Synopses | Our own where there is one. Otherwise the site asks the film catalogue, then English Wikipedia, at the moment a film is opened |

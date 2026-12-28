@@ -1,0 +1,6 @@
+node_modules/
+__pycache__/
+# Keys, and anything about real people: never in git.
+.env*
+!.env.example
+.private/

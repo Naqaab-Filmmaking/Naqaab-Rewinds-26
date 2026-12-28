@@ -18,7 +18,7 @@
   ],
   "runtime": 122
  },
- "2126-looking-for-the-sea-s-star": {
+ "2126-looking-for-the-seas-star": {
   "writer": [
    "Aki Kajiwara|Q11538847"
   ],
@@ -126,7 +126,7 @@
   ],
   "from": "https://www.cinematoday.jp/movie/T0031598"
  },
- "a-side-character-s-love-story": {
+ "a-side-characters-love-story": {
   "writer": [
    "Yasuko Kuramitsu|Q24052601"
   ],
@@ -249,7 +249,7 @@
   ],
   "from": "https://mydramalist.com/805808-irl"
  },
- "alpha": {
+ "alpha-2": {
   "from": "https://www.flickonclick.com/alpha-movie-review/",
   "genre": [
    "Action",
@@ -274,7 +274,7 @@
   ],
   "runtime": 100
  },
- "andre-rieu-s-2026-summer-concert-viva-maastricht": {
+ "andre-rieus-2026-summer-concert-viva-maastricht": {
   "countries": [
    "Netherlands"
   ],
@@ -550,7 +550,7 @@
   ],
   "runtime": 8
  },
- "blood-on-snow": {
+ "blood-on-snow-2": {
   "writer": [
    "Eisuke Naitō",
    "Eriko Katagiri"
@@ -634,19 +634,6 @@
   ],
   "from": "https://mydramalist.com/814516-buddy"
  },
- "c-est-qui-le-chef": {
-  "from": "https://www.serie-news.com/tnt/24501-cest-qui-le-chef-sur-france-3-michel-cymes-devient-chef-dechu-dans-une-comedie-culinaire-09-06-2026/",
-  "genre": [
-   "Comedy"
-  ],
-  "writer": [
-   "Sylvie Rivière",
-   "David Paillot"
-  ],
-  "music": [
-   "Olly Gorman"
-  ]
- },
  "cabbage-daddy": {
   "from": "https://www.ladistributrice.ca/en/films/papa-chou",
   "writer": [
@@ -671,6 +658,19 @@
    "Spanish"
   ],
   "runtime": 76
+ },
+ "cest-qui-le-chef": {
+  "from": "https://www.serie-news.com/tnt/24501-cest-qui-le-chef-sur-france-3-michel-cymes-devient-chef-dechu-dans-une-comedie-culinaire-09-06-2026/",
+  "genre": [
+   "Comedy"
+  ],
+  "writer": [
+   "Sylvie Rivière",
+   "David Paillot"
+  ],
+  "music": [
+   "Olly Gorman"
+  ]
  },
  "chakkora": {
   "from": "https://www.district.in/movies/chakkora-lunar-love-bird-movie-tickets-MV235583",
@@ -838,7 +838,7 @@
   ],
   "runtime": 82
  },
- "dad-s-little-friend": {
+ "dads-little-friend": {
   "from": "https://www.district.in/movies/dad-s-little-friend-movie-tickets-MV238020",
   "genre": [
    "Family",
@@ -1469,7 +1469,7 @@
    "R Chethan Krishna"
   ]
  },
- "grandma-s-secret": {
+ "grandmas-secret": {
   "writer": [
    "Hirotoshi Kobayashi|Q11461591"
   ],
@@ -1668,7 +1668,7 @@
    "Thriller"
   ]
  },
- "i-don-t-know-you": {
+ "i-dont-know-you": {
   "writer": [
    "Ryōta Nakano"
   ],
@@ -1686,7 +1686,7 @@
   ],
   "from": "https://www.cinematoday.jp/movie/T0031796"
  },
- "i-fell-it-s-fine": {
+ "i-fell-its-fine": {
   "writer": [
    "Sigrid Andrea Bernardo"
   ],
@@ -1885,12 +1885,6 @@
    "Comedy"
   ]
  },
- "it-s-ok": {
-  "writer": [
-   "You Xiaoying"
-  ],
-  "from": "https://mydramalist.com/777457-liang-fen-zhong-de-shi"
- },
  "ithaanu-friendship": {
   "from": "https://www.district.in/movies/ithaanu-friendship-movie-tickets-MV214853",
   "genre": [
@@ -1898,6 +1892,12 @@
    "Thriller"
   ],
   "runtime": 109
+ },
+ "its-ok": {
+  "writer": [
+   "You Xiaoying"
+  ],
+  "from": "https://mydramalist.com/777457-liang-fen-zhong-de-shi"
  },
  "jabber": {
   "from": "https://viff.org/whats-on/viff26-jabber/",
@@ -1959,6 +1959,14 @@
   ],
   "genre": [
    "Drama"
+  ]
+ },
+ "jhaad-phoonk": {
+  "from": "https://www.bollywoodhungama.com/movie/jhaad-phoonk/cast/",
+  "writer": [
+   "Jeet Ajwaliya",
+   "Keyu Shah",
+   "Rajan Ramgopal Verma"
   ]
  },
  "jodi-no-1": {
@@ -2164,10 +2172,6 @@
   ],
   "from": "https://en.wikipedia.org/wiki/L.I.V.E._in_S%C3%A3o_Paulo"
  },
- "l-inconvenient": {
-  "from": "https://en.wikipedia.org/wiki/List_of_Canadian_films_of_2026",
-  "runtime": 13
- },
  "la-graciosa-canarian-dreams": {
   "from": "https://germanfilmsquarterly.de/doc1_26_5.html",
   "writer": [
@@ -2224,6 +2228,10 @@
    "English",
    "Spanish"
   ]
+ },
+ "linconvenient": {
+  "from": "https://en.wikipedia.org/wiki/List_of_Canadian_films_of_2026",
+  "runtime": 13
  },
  "little-hope": {
   "from": "https://en.wikipedia.org/wiki/Little_Hope_(film)",
@@ -2620,7 +2628,7 @@
    "Romance"
   ]
  },
- "monster-in-sheep-s-clothing": {
+ "monster-in-sheeps-clothing": {
   "music": [
    "Hidekazu Sakamoto"
   ],
@@ -2748,6 +2756,12 @@
   ],
   "runtime": 89
  },
+ "nagabandham-the-secret-treasure": {
+  "from": "https://www.bollywoodhungama.com/movie/nagabandham/cast/",
+  "writer": [
+   "Abhishek Nama"
+  ]
+ },
  "naira": {
   "from": "https://pro.imdb.com/title/tt33034970/details"
  },
@@ -2787,7 +2801,7 @@
   ],
   "from": "https://www.cinematoday.jp/movie/T0032287"
  },
- "new-happy-dad-and-son-7-magical-eye-animated-movie-the-chaotic-7th-day": {
+ "new-happy-dad-and-son-7-and-magical-eye-animated-movie-the-chaotic-7th-day": {
   "from": "https://tech.ifeng.com/c/8wg1ajuUaue",
   "langs": [
    "Mandarin"
@@ -2982,6 +2996,12 @@
    "K"
   ],
   "from": "https://en.wikipedia.org/wiki/Paris_Cafe_(film)"
+ },
+ "paro-pinaki-ki-kahani": {
+  "from": "https://www.bollywoodhungama.com/movie/paro-pinaki-ki-kahani/cast/",
+  "writer": [
+   "Rudra Jadon"
+  ]
  },
  "part-time-death-angel": {
   "music": [
@@ -3691,7 +3711,7 @@
    "Mandarin"
   ]
  },
- "swallowtail-dragonfly": {
+ "swallowtail-and-dragonfly": {
   "from": "https://www.jbspins.com/2026/07/swallowtail-dragonfly-life-of-zhou.html",
   "writer": [
    "Julia Jay Pierrepont III"
@@ -3770,7 +3790,7 @@
   ],
   "runtime": 20
  },
- "takopi-s-original-sin-thank-you-see-you-tomorrow": {
+ "takopis-original-sin-thank-you-see-you-tomorrow": {
   "cast": [
    "Kurumi Mamiya|Q6447430",
    "Reina Ueda|Q16264425",
@@ -4111,7 +4131,7 @@
   ],
   "from": "https://en.wikipedia.org/wiki/The_Nightmare_of_Bembi"
  },
- "the-ogre-s-bride": {
+ "the-ogres-bride": {
   "music": [
    "Erina Koyama|Q11459967"
   ],
@@ -4523,7 +4543,7 @@
    "Drama"
   ]
  },
- "und-es-war-sommer-dieter-thomas-kuhn-band": {
+ "und-es-war-sommer-dieter-thomas-kuhn-and-band": {
   "from": "https://www.filmportal.de/en/movie/und-es-war-sommer_3f338809d92a496b89d44fdf1eb71a44",
   "cast": [
    "Dieter Thomas Kuhn",
@@ -4666,7 +4686,22 @@
   ],
   "runtime": 14
  },
- "we-re-kinda-different": {
+ "we-will-not-be-silenced": {
+  "from": "https://ctvm.info/les-films-du-3-mars-trois-films-en-premiere-mondiale-aux-ridm/",
+  "langs": [
+   "French",
+   "English",
+   "Arabic",
+   "Bengali",
+   "Mandarin",
+   "Turkish"
+  ],
+  "genre": [
+   "Documentary"
+  ],
+  "runtime": 85
+ },
+ "were-kinda-different": {
   "from": "https://pragueshorts.com/en/program/film/49074-",
   "director": [
    "Ben Meinhardt"
@@ -4686,21 +4721,6 @@
    "Music"
   ],
   "runtime": 4
- },
- "we-will-not-be-silenced": {
-  "from": "https://ctvm.info/les-films-du-3-mars-trois-films-en-premiere-mondiale-aux-ridm/",
-  "langs": [
-   "French",
-   "English",
-   "Arabic",
-   "Bengali",
-   "Mandarin",
-   "Turkish"
-  ],
-  "genre": [
-   "Documentary"
-  ],
-  "runtime": 85
  },
  "what-else": {
   "from": "https://lapresse.tn/2026/10/13/cinema-fana-mahat-bech-tethat-de-nada-mezni-hafaiedh-une-comedie-romantique-a-double-tranchant/",
@@ -4808,7 +4828,7 @@
   ],
   "runtime": 116
  },
- "yamaguchi-kun-isn-t-so-bad": {
+ "yamaguchi-kun-isnt-so-bad": {
   "writer": [
    "Natsuko Takahashi|Q1306448"
   ],

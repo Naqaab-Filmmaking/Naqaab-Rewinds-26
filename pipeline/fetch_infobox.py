@@ -1,4 +1,4 @@
-"""For films still missing a date or poster, read the info box of their English article."""
+"""For films still missing a date or poster, read the info box of their English article. --gaps reads those again that gave no date or picture last time."""
 import sys, json, pathlib, re
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from net import wiki
@@ -31,7 +31,7 @@ def plain(v):
 
 if __name__ == "__main__":
     out = C / "infobox.json"; box = json.loads(out.read_text(encoding="utf8")) if out.exists() and "--refresh" not in sys.argv else {}
-    want = [t for t in json.loads((C / "need_infobox.json").read_text(encoding="utf8")) if t not in box]
+    want = [t for t in json.loads((C / "need_infobox.json").read_text(encoding="utf8")) if t not in box or "--gaps" in sys.argv and not (box[t]["dates"] and box[t]["image"])]
     print("articles to read", len(want), flush=True)
     for i in range(0, len(want), 50):
         for d in wiki("en", titles="|".join(want[i:i+50]), prop="revisions", rvprop="content", rvslots="main", rvsection=0):

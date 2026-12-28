@@ -1,10 +1,11 @@
 """Posters, genres and languages that Wikipedia and Wikidata do not have, from Cinemeta, the public film catalogue of Stremio, which is looked up by IMDb number.
 
     match   finds each film in the catalogue and checks title, year and director, so that no film gets another film's poster
+    pages   for films still without one, the poster on the film's own page on moviebuff.com or sacnilk.com. credits.py decides which page is this film's
     images  opens each poster once to check that it is one, and notes its size and colours. The page links to posters, so no copy is saved
 
-Needs `pillow`. Matches are kept in cache/posters.json and pictures in cache/poster_images.json; --refresh asks again for films that had no poster last time."""
-import concurrent.futures as cf, difflib, io, json, pathlib, re, site, socket, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+Needs `pillow`. Matches are kept in cache/posters.json and pictures in cache/poster_images.json and cache/page_posters.json; --refresh asks again for films that had no poster last time."""
+import concurrent.futures as cf, difflib, gzip, io, json, pathlib, re, site, socket, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 sys.path.append(site.getusersitepackages())   # Packages installed for one user only are found too, even if Python was told to ignore them.
 ROOT = pathlib.Path(__file__).resolve().parent.parent; C = ROOT / "data" / "cache"; OUT = C / "posters.json"; PICS = C / "poster_images.json"
 META = "https://v3-cinemeta.strem.io/"; LIVE = "https://cinemeta-live.strem.io/"; IMG = "https://images.metahub.space/poster/small/{}/img"
@@ -69,9 +70,14 @@ def match(f):
 def image(tt):
     from PIL import Image
     with urllib.request.urlopen(urllib.request.Request(IMG.format(tt), headers={"User-Agent": "movie-index/1.0"}), timeout=30) as r: b = r.read(); at = "live" if "//live." in r.geturl() else "images"
-    if len(b) < 1500: return tt, dict(none="too small")
+    r = measure(b); return tt, r if "none" in r else dict(at=at, **r)
+
+def measure(b):
+    """Is this a poster? Its size, colours and a fingerprint of the picture."""
+    from PIL import Image
+    if len(b) < 1500: return dict(none="too small")
     p = Image.open(io.BytesIO(b)); p.load(); p = p.convert("RGB"); w, h = p.size
-    if not .55 < w / h < .85: return tt, dict(none="shape " + str(p.size))
+    if not .55 < w / h < .85: return dict(none="shape " + str(p.size))
     # The same three colours that colors.py reads: strong colours count for more, or every poster would average out to brown.
     t = p.resize((24, 36), Image.BOX); px = t.tobytes(); s = ""
     for n in range(3):
@@ -79,7 +85,24 @@ def image(tt):
         for q in range(n * 288, (n + 1) * 288): c = px[q * 3:q * 3 + 3]; g = 12 + max(c) - min(c); total += g; sums = [a + v * g for a, v in zip(sums, c)]
         s += "".join(f"{round(v / total / 17):x}" for v in sums)
     dots = p.convert("L").resize((9, 8)).tobytes(); look = "".join("01"[dots[y * 9 + x] > dots[y * 9 + x + 1]] for y in range(8) for x in range(8))
-    return tt, dict(at=at, size=[w, h], bytes=len(b), colour=s, look=f"{int(look, 2):016x}")
+    return dict(size=[w, h], bytes=len(b), colour=s, look=f"{int(look, 2):016x}")
+
+def page_poster(f):
+    """Tries this film's page on Moviebuff, then on Sacnilk. The first upright picture wins."""
+    why = "no page"
+    for a, u in f["pages"]:
+        try: h = get(u, 30, 2)
+        except IOError: why = "no answer"; continue
+        m = re.search(r'(?:og:image|twitter:image)"?[^>]*content="([^"]+)"', (gzip.decompress(h) if h and h[:2] == b"\x1f\x8b" else h or b"").decode("utf8", "replace"))
+        if not m: why = "no picture"; continue
+        pic = re.sub(r"^//", "https://", m[1]); pic = re.sub(r"\?w=\d+$", "?w=300", pic)
+        if not re.match(r"https://(?:images\.moviebuff\.com/[\w-]+\?w=300|cdn\.sacnilk\.com/image/movie/\S+\.(?:jpe?g|png|webp))$", pic): why = "a stand-in picture"; continue
+        try: b = get(pic, 30, 2)
+        except IOError: why = "no answer"; continue
+        time.sleep(.7); r = measure(b or b"")
+        if "none" not in r: return f["slug"], dict(url=pic, page=u, **r)
+        why = r["none"]
+    return f["slug"], dict(none=why)
 
 def run(name, work, todo, at_once, store, path):
     start = time.time(); n = bad = 0
@@ -100,6 +123,16 @@ def due(f):
     r = found.get(key(f)); gaps = not f["genre"] or not f["langs"]
     return r is None or "v" not in r and (gaps or bool(r["no"])) or fresh and bool(r["no"])
 if "match" in sys.argv: run("match", match, [f for f in films if due(f)], 5, found, OUT)
+if "pages" in sys.argv:
+    sys.path.insert(0, str(pathlib.Path(__file__).parent)); import credits as K
+    store = load(C / "page_posters.json"); mb, india = load(C / "moviebuff.json"), load(C / "india.json"); made = json.loads((C.parent / "credits.json").read_text(encoding="utf8")); who = made["people"]; todo = []
+    for f in films:
+        if f["poster"] and not f["poster"].startswith(("https://images.moviebuff", "https://cdn.sacnilk")) or f["slug"] in store and not (fresh and "none" in store[f["slug"]]): continue
+        x = made["films"].get(f["slug"], {}); got = [("director", who[a]["name"]) for a in x.get("director", [])] + [("cast", who[a]["name"]) for a, _ in x.get("cast", [])]
+        page = K.buff(f, mb, got); f["pages"] = [("mb", "https://www.moviebuff.com/" + a) for a in mb.get("looked", {}).get(f["slug"], []) if page and mb["pages"].get(a) is page]
+        if (p := india.get(f["slug"])) and K.belongs(f, p): f["pages"].append(("sac", p["url"]))
+        if f["pages"]: todo.append(f)
+    print("films with a page of their own", len(todo), flush=True); run("pages", page_poster, todo, 3, store, C / "page_posters.json")
 if "images" in sys.argv:
     good = [found[k] for k in dict.fromkeys(map(key, bare_poster)) if k in found and not found[k]["no"]]
     run("images", image, list(dict.fromkeys(r["imdb"] for r in good if r.get("pic", True) and (r["imdb"] not in pics or fresh and "none" in pics[r["imdb"]]))), 4, pics, PICS)

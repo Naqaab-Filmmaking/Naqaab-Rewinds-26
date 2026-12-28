@@ -5,6 +5,7 @@ Nothing here is edited by hand: an update writes it again.
 | File | Holds |
 |---|---|
 | `movies.db` | The database, described below |
+| `addresses.json` | The address of every film, for good. Votes are saved under it, so never delete this file |
 | `credits.json` | Films and people after matching |
 | `taste.json`, `taste.npz`, `sense.json` | What `taste/` worked out: similar films, the coordinates of every film, the meaning of words |
 | `cache/` | Everything fetched so far. Deleting it costs a full refresh of several hours |
@@ -15,7 +16,7 @@ Open it with any SQLite program, such as DB Browser for SQLite.
 
 | Table | Holds |
 |---|---|
-| `movies` | One row per film: title, release date, `first_shown` (an earlier premiere, if any), status, poster and links |
+| `movies` | One row per film: title, release date, `first_shown` (an earlier premiere, if any), status, poster and links, with the IMDb, Wikidata and TMDB numbers (`tmdb_id` is the one Letterboxd uses) |
 | `movie_languages`, `movie_countries`, `movie_genres`, `movie_sources` | One row per film and value |
 | `people` | One row per person: name, other spellings, a short description, photo with photographer and licence, Wikidata and catalogue numbers |
 | `credits` | Who did what in which film: actor (with character), director, screenplay, writer, story, music |

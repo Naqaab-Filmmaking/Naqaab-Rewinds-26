@@ -1,0 +1,11 @@
+archive
+by-hand
+data
+pipeline
+taste
+tests
+supabase
+server/dev.js
+server/admin.js
+server/local.js
+.private

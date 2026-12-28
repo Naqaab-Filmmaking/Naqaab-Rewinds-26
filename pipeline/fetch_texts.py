@@ -9,7 +9,7 @@
 Asks only for what it has not found before; --refresh asks for everything again."""
 import concurrent.futures as cf, json, pathlib, re, socket, sys, time, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-C = pathlib.Path(__file__).resolve().parent.parent / "data" / "cache"; fresh = "--refresh" in sys.argv
+C = pathlib.Path(__file__).resolve().parent.parent / "data" / "cache"; fresh = "--refresh" in sys.argv; gaps = "--gaps" in sys.argv
 load = lambda n: json.loads((C / n).read_text(encoding="utf8")) if (C / n).exists() else {}
 save = lambda n, d: (C / n).write_text(json.dumps(d, ensure_ascii=False), encoding="utf8")
 films = json.loads((C / "report.json").read_text(encoding="utf8")); films.sort(key=lambda f: -f["known"])
@@ -144,7 +144,7 @@ def india():
     def misses(f):
         c = made.get(f["slug"], {}); story = f["slug"] in ours or len(texts.get(f["imdb"], {}).get("text", "")) > 60 or plots.get(article(f), {}).get("plot")
         return 5 * (not story) + sum(not (c.get(r) or r == "writer" and c.get("story")) for r in ("cast", "director", "writer", "music"))
-    todo = sorted((f for f in films if (set(f["langs"]) & INDIA or "India" in f["countries"]) and misses(f) and (fresh or f["slug"] not in got)), key=lambda f: -misses(f)); flat = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
+    todo = sorted((f for f in films if (set(f["langs"]) & INDIA or "India" in f["countries"]) and misses(f) and (fresh or f["slug"] not in got or gaps and not got[f["slug"]])), key=lambda f: -misses(f)); flat = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
     def ask(u):
         for a in range(3):
             time.sleep(2 + 8 * a)
@@ -156,6 +156,7 @@ def india():
             except (OSError, ValueError): pass
         return u, None
     listed = {flat(urllib.parse.unquote(u)): u for u in re.findall(r"/movie/([^<\s]+)_2026\s*</loc>", ask("https://www.sacnilk.com/sitemap-movies.xml")[1] or "")}; print("Indian films that miss something:", len(todo), "- on the site's own list:", sum(flat(f["title"]) in listed for f in todo), flush=True); start = time.time()
+    if gaps: todo = [f for f in todo if flat(f["title"]) in listed]   # Guessing addresses failed before, so only films that are on the site's list by now.
     for n, f in enumerate(todo, 1):
         tries = [listed[flat(f["title"])]] if flat(f["title"]) in listed else forms(f["title"])[:4]; got[f["slug"]] = {}
         for t in tries:

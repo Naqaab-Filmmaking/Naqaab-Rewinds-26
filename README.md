@@ -26,6 +26,7 @@ Every movie of 2026 in one place: what it is about, who made it, who plays in it
 | [`pipeline/`](pipeline/README.md) | Fetches everything, matches the people, builds the database and the site | Only to change how it works |
 | [`data/`](data/README.md) | The database, and everything fetched so far | No |
 | [`tests/`](tests/README.md) | Checks of the finished site and database | Only with the code they check |
+| [`server/`](server/README.md), `api/`, `supabase/` | Sign-in, ratings, ballots, reviews and results, with how to try it and put it live | Yes |
 | `archive/` | The first list of films as an Excel file, from before the site. Nothing uses it | No |
 
 How they work together:
@@ -53,6 +54,7 @@ Run them in this folder.
 | `python update.py people` | Fetches nothing. For after a change in `by-hand/`. Takes about 2 minutes |
 | `python update.py taste` | Fetches nothing. For after a change in `taste/` |
 | `python pipeline/build.py` | Fetches nothing. For after a change in `web/` |
+| `python update.py gaps` | Asks again only about films that still miss a poster, date, cast or writer. Takes about 15 minutes |
 | `python update.py --refresh` | Fetches everything again. Takes several hours, because Wikipedia allows 10 requests a minute |
 
 If something goes wrong on the way, run the same command again. Everything fetched so far is kept.

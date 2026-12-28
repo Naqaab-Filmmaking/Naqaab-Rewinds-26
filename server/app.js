@@ -1,0 +1,131 @@
+// Every address under /api. It checks what comes in; the rules of the vote themselves are in supabase/schema.sql.
+import { createHash, randomBytes } from "node:crypto";
+import { rpc, Stop } from "./db.js";
+import { COLLEGES, MIT, YEARS } from "./colleges.js";
+import { fetchFeed, isStars } from "./letterboxd.js";
+
+const COOKIE = "rewind", DAYS = 30, MAX_BODY = 200_000;
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const GMAIL = /^[a-z0-9](?:[a-z0-9.]{0,62}[a-z0-9])?(?:\+[a-z0-9._-]{1,40})?@(?:gmail|googlemail)\.com$/;
+const hash = (s) => createHash("sha256").update(s).digest("hex");
+const text = (v, max) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === "\n" || c === "\u200d" || c === "\u200c" ? c : "")).trim().slice(0, max) : "");
+const line = (v, max) => text(v, max * 2).replace(/\s+/g, " ").slice(0, max);
+const must = (ok, message) => { if (!ok) throw new Stop(400, message); };
+const slugs = (list) => list.every((s) => typeof s === "string" && s.length <= 200 && SLUG.test(s));
+
+async function limit(key, most, secs) {
+  if (!(await rpc("under_limit", { key, most, secs }))) throw new Stop(429, "That was a lot at once. Wait a minute and try again.");
+}
+function sessionOf(request) {
+  const token = /(?:^|;\s*)rewind=([\w-]{43})(?:;|$)/.exec(request.headers.get("cookie") ?? "")?.[1];
+  return token ? hash(token) : null;
+}
+async function me(request) {
+  const session = sessionOf(request), person = session && (await rpc("whoami", { session }));
+  if (!person) throw new Stop(401, "Sign in first.");
+  return person;
+}
+const cookie = (value, age, request) => `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
+
+const GET = {
+  // The same for everybody, so Vercel may answer it from its cache.
+  status: async () => ({ body: { ...(await rpc("rewind_status")), colleges: COLLEGES, years: YEARS, mit: MIT }, cache: "public, s-maxage=15, stale-while-revalidate=30" }),
+  me: async (request) => {
+    const session = sessionOf(request), person = session && (await rpc("whoami", { session }));
+    if (!person) return { body: { person: null } };
+    const { id, ...shown } = person;
+    return { body: { person: shown, ...(await rpc("my_votes", { person: id })) } };
+  },
+  reviews: async (request) => {
+    const film = new URL(request.url).searchParams.get("film");
+    must(slugs([film]), "Which film?");
+    return { body: { reviews: await rpc("film_reviews", { film }) }, cache: "public, s-maxage=30, stale-while-revalidate=60" };
+  },
+  wrap: async (request) => { const { id } = await me(request); await limit(`wrap:${id}`, 30, 60); return { body: await rpc("my_wrap", { person: id }) }; },
+  results: async () => {
+    const results = await rpc("published_results");
+    if (!results) throw new Stop(404, "The results are not out yet.");
+    return { body: results, cache: "public, s-maxage=60, stale-while-revalidate=600" };
+  },
+};
+
+const POST = {
+  async join(request, form) {
+    // A whole hostel can share one address, so this only stops a flood.
+    await limit(`join:${hash(request.headers.get("x-real-ip") ?? "local").slice(0, 24)}`, 600, 3600);
+    const name = line(form.name, 60), gmail = line(form.gmail, 120).toLowerCase(), college = COLLEGES.find((c) => c.id === form.college);
+    must(name.length >= 2, "Enter your name.");
+    must(GMAIL.test(gmail) && !gmail.includes(".."), "Enter your Gmail address, ending in @gmail.com.");
+    const other = form.college === "other" ? line(form.otherCollege, 100) : "";
+    must(college || other.length >= 2, "Choose your college.");
+    const mit = college?.id === MIT, year = mit ? form.year : null, branch = mit ? line(form.branch, 60) : null;
+    must(!mit || YEARS.includes(year), "Choose your year of study.");
+    must(!mit || branch.length >= 2, "Enter your branch.");
+    const token = randomBytes(32).toString("base64url");
+    await rpc("join_rewind", { name, gmail, college: college?.name ?? other, mahe: !!college, year, branch, twin_ok: form.twinOk === true, session: hash(token) });
+    return { body: { joined: true }, headers: { "Set-Cookie": cookie(token, DAYS * 86400, request) } };
+  },
+  async ratings(request, form) {
+    const { id } = await me(request), list = form.ratings && typeof form.ratings === "object" && !Array.isArray(form.ratings) ? Object.entries(form.ratings) : [];
+    must(list.length && list.length <= 300 && slugs(list.map(([s]) => s)) && list.every(([, n]) => n === 0 || isStars(n)), "Those ratings could not be read.");
+    await limit(`rate:${id}`, 120, 60);
+    return { body: await rpc("save_ratings", { person: id, ratings: Object.fromEntries(list) }) };
+  },
+  async ballot(request, form) {
+    const { id } = await me(request), picks = form.picks;
+    must(Array.isArray(picks) && picks.length <= 20 && picks.every((p) => p && typeof p.award === "string" && p.award.length < 30 && Number.isInteger(p.place ?? 1) && slugs([p.film]) && (p.name === undefined || (typeof p.name === "string" && p.name.length < 200))), "That ballot could not be read.");
+    await limit(`ballot:${id}`, 30, 60);
+    return { body: await rpc("save_ballot", { person: id, picks: picks.map((p) => ({ award: p.award, place: p.place ?? 1, film: p.film, name: p.name ?? "" })) }) };
+  },
+  async review(request, form) {
+    const { id } = await me(request), body = text(form.body, 1501);
+    must(slugs([form.film]), "Which film?");
+    must(!body || body.length >= 20, "Write at least 20 letters.");
+    must(body.length <= 1500, "Keep it under 1,500 letters.");
+    await limit(`review:${id}`, 20, 60);
+    return { body: await rpc("save_review", { person: id, film: form.film, body }) };
+  },
+  // Finds someone's 2026 films. Nothing is saved: they look through the list first, then it goes to /api/ratings.
+  async letterboxd(request, form) {
+    const { id } = await me(request);
+    await limit(`letterboxd:${id}`, 15, 600);
+    let films;
+    if (form.films !== undefined) {   // from their own export file, read in the browser: checked like anything a visitor sends
+      must(Array.isArray(form.films) && form.films.length <= 1000, "That file could not be read.");
+      films = form.films.flatMap((f) => (f && f.year === 2026 && isStars(f.stars) && line(f.title, 200) ? [{ title: line(f.title, 200), year: 2026, tmdb: null, stars: f.stars }] : []));
+    } else films = await fetchFeed(form.username);
+    return { body: { films: films.length ? await rpc("match_films", { films }) : {} } };
+  },
+  async forget(request) {
+    const { id } = await me(request);
+    return { body: await rpc("forget_me", { person: id }), headers: { "Set-Cookie": cookie("", 0, request) } };
+  },
+};
+
+async function readForm(request) {
+  // Other websites can't send JSON here, nor pretend to be ours.
+  const origin = request.headers.get("origin");
+  if (origin && URL.parse(origin)?.host !== (request.headers.get("host") ?? new URL(request.url).host)) throw new Stop(403, "That request came from another website.");
+  must((request.headers.get("content-type") ?? "").startsWith("application/json"), "Send JSON.");
+  if (Number(request.headers.get("content-length")) > MAX_BODY) throw new Stop(413, "That is too much at once.");
+  const body = await request.text();
+  if (body.length > MAX_BODY) throw new Stop(413, "That is too much at once.");
+  let form;
+  try { form = JSON.parse(body); } catch { /* answered below */ }
+  must(form && typeof form === "object" && !Array.isArray(form), "That could not be read.");
+  return form;
+}
+
+export async function handle(request) {
+  const answer = (status, body, headers = {}) => Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
+  try {
+    const name = new URL(request.url).pathname.replace(/^\/api\//, ""), routes = { GET, POST }[request.method], route = routes && Object.hasOwn(routes, name) ? routes[name] : null;
+    if (!route) return answer(404, { error: "There is nothing here." });
+    const { body, cache, headers } = await route(request, request.method === "POST" ? await readForm(request) : undefined);
+    return answer(200, body, { ...(cache && { "Cache-Control": cache }), ...headers });
+  } catch (e) {
+    if (e instanceof Stop) return answer(e.status, { error: e.message });
+    console.error(e);
+    return answer(500, { error: "Something went wrong on our side. Nothing was saved. Please try again." });
+  }
+}

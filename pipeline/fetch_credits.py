@@ -8,15 +8,24 @@
     moviebuff  writers, music and cast of films that still miss one of them, from moviebuff.com            -> data/cache/moviebuff.json
     photos     who took each photo and under which licence                                               -> data/cache/photos.json
 
-Asks only for what it has not read before; --refresh asks for everything again."""
+Asks only for what it has not read before; --gaps asks again about films that still miss something, and --refresh about everything."""
 import collections, concurrent.futures as cf, gzip, html, json, pathlib, re, socket, sys, time, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import net
-C = pathlib.Path(__file__).resolve().parent.parent / "data" / "cache"; A = C / "articles"; fresh = "--refresh" in sys.argv
+C = pathlib.Path(__file__).resolve().parent.parent / "data" / "cache"; A = C / "articles"; fresh = "--refresh" in sys.argv; gaps = "--gaps" in sys.argv
 load = lambda n: json.loads((C / n).read_text(encoding="utf8")) if (C / n).exists() else {}
 save = lambda n, d: (C / n).write_text(json.dumps(d, ensure_ascii=False), encoding="utf8")
 def shelf(lang): return json.loads(gzip.decompress((A / f"{lang}.json.gz").read_bytes())) if (A / f"{lang}.json.gz").exists() else {}
 def shelve(lang, d): A.mkdir(exist_ok=True); (A / f"{lang}.json.gz").write_bytes(gzip.compress(json.dumps(d, ensure_ascii=False).encode("utf8"), 6))
+def adds(old, new):
+    """Asking again may only add. What an earlier answer had stays, because these services sometimes send less than before."""
+    if not old or not new or not isinstance(old, list): return old or new
+    who = lambda x: x if isinstance(x, str) else (x[0], x[-1]) if len(x) == 3 and isinstance(x[2], str) and not isinstance(x[0], str) else x[0]
+    return old + [x for x in new if who(x) not in [who(y) for y in old]]
+def lacking(*roles):
+    """With --gaps, the films that still miss one of these after the last matching. A story counts as a writer."""
+    done = C.parent / "credits.json"; known = json.loads(done.read_text(encoding="utf8"))["films"] if gaps and done.exists() else {}
+    return {f["slug"] for f in films if any(not (known.get(f["slug"], {}).get(r) or r == "writer" and known.get(f["slug"], {}).get("story")) for r in roles)} if gaps else set()
 films = sorted(load("report.json"), key=lambda f: -f["known"]); say = lambda *a: print(*a, flush=True)
 def article(f):
     m = re.fullmatch(r"https://([\w-]+)\.wikipedia\.org/wiki/(.+)", f["wiki"]); return (m[1], urllib.parse.unquote(m[2]).replace("_", " ")) if m else None
@@ -24,7 +33,7 @@ def article(f):
 def catalogue():
     # See fetch_posters.py: the IPv6 addresses of this service do not always answer.
     every = socket.getaddrinfo; socket.getaddrinfo = lambda *a, **k: sorted(every(*a, **k), key=lambda x: x[0] != socket.AF_INET)
-    got = {} if fresh else load("credits.json"); todo = [f["imdb"] for f in films if f["imdb"] and f["imdb"] not in got]; start = time.time(); bad = 0
+    got = {} if fresh else load("credits.json"); again = lacking("cast", "director", "writer", "music"); todo = [f["imdb"] for f in films if f["imdb"] and (f["imdb"] not in got or f["slug"] in again)]; start = time.time(); bad = 0
     def one(host, tt):
         for a in range(4):
             try:
@@ -42,7 +51,7 @@ def catalogue():
     with cf.ThreadPoolExecutor(6) as pool:
         for n, (tt, m) in enumerate(pool.map(read, todo), 1):
             if m is None: bad += 1
-            else: got[tt] = m
+            else: got[tt] = {k: adds(got.get(tt, {}).get(k), v) for k, v in m.items()}
             if n % 300 == 0 or n == len(todo): save("credits.json", got); say(f"catalogue: {n} of {len(todo)}, {time.time() - start:.0f} s, failed {bad}, with a cast {sum(bool(x['cast'] or x['stars']) for x in got.values())}")
 
 def sparql(q):
@@ -59,11 +68,13 @@ def batches(x, n): x = list(x); return [x[i:i + n] for i in range(0, len(x), n)]
 
 ROLES = {"P57": "director", "P58": "writer", "P86": "music", "P161": "cast"}
 def wikidata():
-    got = {} if fresh else load("wd_credits.json"); todo = [f["qid"] for f in films if f["qid"] and f["qid"] not in got]; say("films to read", len(todo))
+    got = {} if fresh else load("wd_credits.json"); again = lacking("cast", "director", "writer", "music"); todo = [f["qid"] for f in films if f["qid"] and (f["qid"] not in got or f["slug"] in again)]; say("films to read", len(todo))
     for n, b in enumerate(batches(todo, 400), 1):
+        rows, old = sparql("SELECT ?f ?r ?p ?as ?char WHERE { VALUES ?f { %s } VALUES (?c ?v ?r) { (p:P57 ps:P57 'P57') (p:P58 ps:P58 'P58') (p:P86 ps:P86 'P86') (p:P161 ps:P161 'P161') } ?f ?c ?s . ?s ?v ?p . MINUS { ?s wikibase:rank wikibase:DeprecatedRank } OPTIONAL { ?s pq:P4633 ?as } OPTIONAL { ?s pq:P453 ?x . ?x rdfs:label ?char . FILTER(LANG(?char) = 'en') } }" % " ".join("wd:" + q for q in b)), {q: got.get(q, {}) for q in b}
         for q in b: got[q] = {}
-        for r in sparql("SELECT ?f ?r ?p ?as ?char WHERE { VALUES ?f { %s } VALUES (?c ?v ?r) { (p:P57 ps:P57 'P57') (p:P58 ps:P58 'P58') (p:P86 ps:P86 'P86') (p:P161 ps:P161 'P161') } ?f ?c ?s . ?s ?v ?p . MINUS { ?s wikibase:rank wikibase:DeprecatedRank } OPTIONAL { ?s pq:P4633 ?as } OPTIONAL { ?s pq:P453 ?x . ?x rdfs:label ?char . FILTER(LANG(?char) = 'en') } }" % " ".join("wd:" + q for q in b)):
+        for r in rows:
             if re.fullmatch(r"Q\d+", r["p"]) and r["p"] not in [x[0] for x in got[r["f"]].setdefault(ROLES[r["r"]], [])]: got[r["f"]][ROLES[r["r"]]].append([r["p"], r.get("as") or r.get("char") or ""])
+        for q in b: got[q] = {k: adds(old[q].get(k), got[q].get(k)) for k in {**old[q], **got[q]}}
         save("wd_credits.json", got); say(f"wikidata: {min(n * 400, len(todo))} of {len(todo)};", {k: sum(k in x for x in got.values()) for k in ROLES.values()})
 
 def articles():
@@ -149,7 +160,7 @@ def moviebuff():
     import credits as K
     got = {} if fresh else load("moviebuff.json"); looked, pages = got.setdefault("looked", {}), got.setdefault("pages", {}); known = json.loads((C.parent / "credits.json").read_text(encoding="utf8"))["films"]
     def lacks(f): b = known.get(f["slug"], {}); return not (b.get("cast") and b.get("music") and b.get("director") and (b.get("writer") or b.get("story")))
-    todo = [f for f in films if lacks(f) and f["slug"] not in looked]; say("films to look for on Moviebuff", len(todo))
+    todo = [f for f in films if lacks(f) and (f["slug"] not in looked or gaps and not looked[f["slug"]])]; say("films to look for on Moviebuff", len(todo))
     if not todo: return
     def ask(u):
         with urllib.request.urlopen(urllib.request.Request(MB + u, headers={"User-Agent": "movie-index/1.0"}), timeout=60) as r: b = r.read()

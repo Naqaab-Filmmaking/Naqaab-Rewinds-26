@@ -1,0 +1,12 @@
+{
+  "name": "naqaab-rewinds-26",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "dev": "node server/dev.js",
+    "test": "node --test tests/voting.test.js",
+    "admin": "node server/admin.js"
+  },
+  "devDependencies": { "@electric-sql/pglite": "0.6.4" }
+}
