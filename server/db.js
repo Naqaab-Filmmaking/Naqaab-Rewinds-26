@@ -1,4 +1,4 @@
-// The one way to the database: every call is one function from supabase/schema.sql.
+// The one way to the database: every call is one function from supabase/migrations.
 // On the live site it goes to Supabase. In tests and `npm run dev`, use() puts a database on this computer in its place.
 let local;
 export const use = (call) => (local = call);

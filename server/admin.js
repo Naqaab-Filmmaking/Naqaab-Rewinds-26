@@ -2,11 +2,12 @@
 //
 //   npm run admin status                    dates, and how many people, ballots, ratings and reviews
 //   npm run admin films                     send the film list (run again after a change to the films)
-//   npm run admin members <file>            the Gmails of Naqaab members, from any text or CSV file
+//   npm run admin members <file>            the member list, from a CSV: one person per line, with their Naqaab ID first. Replaces the old list
 //   npm run admin dates <opens> <closes>    such as 2026-12-31T00:00+05:30 2027-01-04T00:00+05:30
 //   npm run admin first-years               MIT first years, saved to .private/first-years.csv
 //   npm run admin reviews                   every review, saved to .private/reviews.csv
 //   npm run admin hide <person> <film>      hide a review (both are in reviews.csv)
+//   npm run admin prize <person> <film> <1-3>   give a review a prize; shown with the results
 //   npm run admin count                     count the votes, once voting has closed, and show the winners
 //   npm run admin publish                   let everyone see the results. This makes them final
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -42,23 +43,27 @@ const JOBS = {
   async status() {
     const s = await rpc("rewind_status"), ist = (t) => new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
     console.log(`Opens ${ist(s.opens_at)}, closes ${ist(s.closes_at)}. ${s.open ? "Voting is open." : "Voting is not open."} Results ${s.published ? "are" : "are not"} public.`);
-    for (const t of ["films", "member_gmails", "people", "ratings", "picks", "reviews"]) console.log(`${t}: ${(await table(`${t}?select=*&limit=1`, "GET", undefined, "count=exact")).total}`);
+    for (const t of ["films", "member_emails", "people", "ratings", "picks", "reviews"]) console.log(`${t}: ${(await table(`${t}?select=*&limit=1`, "GET", undefined, "count=exact")).total}`);
   },
   async films() { const { films, people } = readFilms(); await send("films", films, "slug"); await send("film_people", people, "film,job,name"); },
   async members() {
-    const found = (await readFile(rest[0], "utf8")).match(/[\w.+-]+@(?:gmail|googlemail)\.com/gi) ?? [];
-    const keys = [...new Set(found.map((m) => m.toLowerCase().split("@")[0].split("+")[0].replaceAll(".", "")))];
-    if (!keys.length) throw new Error("No Gmail addresses in that file.");
-    await send("member_gmails", keys.map((gmail_key) => ({ gmail_key })), "gmail_key");
-    console.log("People who joined before this don't become members by it: send the list before voting opens.");
+    // One person on each line. All emails on a line belong to them; the first cell is their Naqaab ID.
+    const members = (await readFile(rest[0], "utf8")).split(/\r?\n/).flatMap((row) => {
+      const emails = row.toLowerCase().match(/[\w.+-]+@(?:gmail\.com|googlemail\.com|learner\.manipal\.edu)\b/g) ?? [], id = row.split(",")[0].trim();
+      return emails.map((email) => ({ email, member: /^NQ\d+$/i.test(id) ? id.toUpperCase() : emails[0] }));
+    });
+    const r = await rpc("set_members", { members });
+    console.log(`${r.members} members with ${r.emails} emails. ${r.joined} of them have joined.`);
+    if (r.joined_twice) console.log(`${r.joined_twice} joined a second time with their other email before this list was sent. Only their first account counts as a member.`);
   },
+  async prize() { await rpc("set_prize", { person: rest[0], film: rest[1], prize: Number(rest[2]) }); console.log("Saved."); },
   async dates() {
     const [opens_at, closes_at] = rest.map((d) => { if (!/(?:Z|[+-]\d\d:\d\d)$/.test(d) || isNaN(new Date(d))) throw new Error(`Give the time zone too: ${d}`); return new Date(d).toISOString(); });
     if (!closes_at) throw new Error("Give both dates.");
     await table("settings?only_row=is.true", "PATCH", { opens_at, closes_at }); await JOBS.status();
   },
-  async "first-years"() { const r = await all("people?year=eq.1st%20year&select=name,gmail,branch,joined_at,member&order=id"); await csv("first-years.csv", ["Name", "Gmail", "Branch", "Joined", "Already a member"], r.map((p) => [p.name, p.gmail, p.branch, p.joined_at, p.member ? "yes" : ""])); },
-  async reviews() { const r = await all("reviews?select=person,film,body,hidden,people(name,college)&order=film,person"); await csv("reviews.csv", ["Person", "Film", "Name", "College", "Review", "Hidden"], r.map((x) => [x.person, x.film, x.people.name, x.people.college, x.body, x.hidden ? "yes" : ""])); },
+  async "first-years"() { const r = await all("people?year=eq.1st%20year&select=name,email,branch,joined_at,member&order=id"); await csv("first-years.csv", ["Name", "Email", "Branch", "Joined", "Already a member"], r.map((p) => [p.name, p.email, p.branch, p.joined_at, p.member ? "yes" : ""])); },
+  async reviews() { const r = await all("reviews?select=person,film,body,hidden,prize,people(name,college)&order=film,person"); await csv("reviews.csv", ["Person", "Film", "Name", "College", "Review", "Hidden", "Prize"], r.map((x) => [x.person, x.film, x.people.name, x.people.college, x.body, x.hidden ? "yes" : "", x.prize])); },
   async hide() { await table(`reviews?person=eq.${encodeURIComponent(rest[0])}&film=eq.${encodeURIComponent(rest[1])}`, "PATCH", { hidden: true }); console.log("Hidden."); },
   async count() {
     const r = await rpc("count_votes");

@@ -1,4 +1,4 @@
-// Every address under /api. It checks what comes in; the rules of the vote themselves are in supabase/schema.sql.
+// Every address under /api. It checks what comes in; the rules of the vote themselves are in supabase/migrations.
 import { createHash, randomBytes } from "node:crypto";
 import { rpc, Stop } from "./db.js";
 import { COLLEGES, MIT, YEARS } from "./colleges.js";
@@ -6,7 +6,10 @@ import { fetchFeed, isStars } from "./letterboxd.js";
 
 const COOKIE = "rewind", DAYS = 30, MAX_BODY = 200_000;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const GMAIL = /^[a-z0-9](?:[a-z0-9.]{0,62}[a-z0-9])?(?:\+[a-z0-9._-]{1,40})?@(?:gmail|googlemail)\.com$/;
+// The two kinds of email people can use. A Gmail name has 6 to 30 letters and numbers, which also catches typing mistakes.
+const GMAIL = /^([a-z0-9]+(?:\.[a-z0-9]+)*)(?:\+[a-z0-9._-]{1,40})?@(?:gmail|googlemail)\.com$/;
+const LEARNER = /^[a-z0-9]+(?:[._-][a-z0-9]+)*@learner\.manipal\.edu$/;
+const isGmail = (s) => { const n = GMAIL.exec(s)?.[1].replaceAll(".", "").length; return n >= 6 && n <= 30; };
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const text = (v, max) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === "\n" || c === "\u200d" || c === "\u200c" ? c : "")).trim().slice(0, max) : "");
 const line = (v, max) => text(v, max * 2).replace(/\s+/g, " ").slice(0, max);
@@ -53,17 +56,19 @@ const POST = {
   async join(request, form) {
     // A whole hostel can share one address, so this only stops a flood.
     await limit(`join:${hash(request.headers.get("x-real-ip") ?? "local").slice(0, 24)}`, 600, 3600);
-    const name = line(form.name, 60), gmail = line(form.gmail, 120).toLowerCase(), college = COLLEGES.find((c) => c.id === form.college);
+    const name = line(form.name, 60), email = line(form.email, 120).toLowerCase(), learner = LEARNER.test(email), college = COLLEGES.find((c) => c.id === form.college);
     must(name.length >= 2, "Enter your name.");
-    must(GMAIL.test(gmail) && !gmail.includes(".."), "Enter your Gmail address, ending in @gmail.com.");
+    must(learner || isGmail(email), "Enter your Gmail (…@gmail.com) or your learner ID (…@learner.manipal.edu).");
     const other = form.college === "other" ? line(form.otherCollege, 100) : "";
     must(college || other.length >= 2, "Choose your college.");
+    must(college || !learner, "A learner ID belongs to a MAHE college. Choose yours from the list.");
     const mit = college?.id === MIT, year = mit ? form.year : null, branch = mit ? line(form.branch, 60) : null;
     must(!mit || YEARS.includes(year), "Choose your year of study.");
     must(!mit || branch.length >= 2, "Enter your branch.");
+    await limit(`email:${hash(email).slice(0, 24)}`, 10, 600);   // so nobody can keep guessing the name behind an email
     const token = randomBytes(32).toString("base64url");
-    await rpc("join_rewind", { name, gmail, college: college?.name ?? other, mahe: !!college, year, branch, twin_ok: form.twinOk === true, session: hash(token) });
-    return { body: { joined: true }, headers: { "Set-Cookie": cookie(token, DAYS * 86400, request) } };
+    const { back } = await rpc("join_rewind", { name, email, college: college?.name ?? other, mahe: !!college, year, branch, twin_ok: form.twinOk === true, session: hash(token) });
+    return { body: { joined: true, back }, headers: { "Set-Cookie": cookie(token, DAYS * 86400, request) } };
   },
   async ratings(request, form) {
     const { id } = await me(request), list = form.ratings && typeof form.ratings === "object" && !Array.isArray(form.ratings) ? Object.entries(form.ratings) : [];
@@ -95,6 +100,18 @@ const POST = {
       films = form.films.flatMap((f) => (f && f.year === 2026 && isStars(f.stars) && line(f.title, 200) ? [{ title: line(f.title, 200), year: 2026, tmdb: null, stars: f.stars }] : []));
     } else films = await fetchFeed(form.username);
     return { body: { films: films.length ? await rpc("match_films", { films }) : {} } };
+  },
+  // Whether their Theatre Twin may see their name.
+  async twin(request, form) {
+    const { id } = await me(request);
+    must(typeof form.ok === "boolean", "Yes or no?");
+    await limit(`twin:${id}`, 30, 60);
+    return { body: await rpc("save_twin_choice", { person: id, twin_ok: form.ok }) };
+  },
+  async signout(request) {
+    const session = sessionOf(request);
+    if (session) await rpc("sign_out", { session });
+    return { body: { out: true }, headers: { "Set-Cookie": cookie("", 0, request) } };
   },
   async forget(request) {
     const { id } = await me(request);

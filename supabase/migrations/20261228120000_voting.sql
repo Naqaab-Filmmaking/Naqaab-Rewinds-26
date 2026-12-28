@@ -1,5 +1,5 @@
 -- REWIND'26: people, star ratings, ballots and reviews.
--- Run this whole file in Supabase (SQL Editor). Running it again is safe: it keeps everything already saved.
+-- Once this has run on Supabase, don't edit it: put a change in a new file in this folder. Write it so that running it twice does no harm.
 --
 -- Every rule of the vote is in here, so no bug in the website can break one:
 --   one person per Gmail, voting only between opens_at and closes_at, counting only after it has closed.
@@ -32,6 +32,7 @@ create table if not exists films (
   slug text primary key, title text not null, tmdb_id int unique, out_on date, -- no date: it can't be rated
   languages text[] not null default '{}', genres text[] not null default '{}'
 );
+create index if not exists films_title on films (lower(title)); -- for matching Letterboxd films
 create table if not exists film_people (
   film text not null references films on update cascade, job text not null, name text not null, primary key (film, job, name)
 );
@@ -133,6 +134,7 @@ create or replace function save_ratings(p jsonb) returns jsonb language plpgsql 
 declare who uuid := (p->>'person')::uuid; wrong text;
 begin
   if not voting_open() then perform stop('closed', 'Voting is not open.'); end if;
+  perform 1 from people where id = who for update;   -- two tabs at once wait for each other
   select key into wrong from jsonb_each_text(p->'ratings') r left join films f on f.slug = r.key
     where f.slug is null or f.out_on is null or f.out_on > (now() at time zone 'Asia/Kolkata')::date limit 1;
   if wrong is not null then perform stop('invalid', 'This film can''t be rated: ' || wrong); end if;

@@ -5,7 +5,7 @@ import { handle } from "../server/app.js";
 import { COLLEGES } from "../server/colleges.js";
 import { readFilms } from "../server/films.js";
 import { readFeed } from "../server/letterboxd.js";
-import { fillLocal, openLocal } from "../server/local.js";
+import { fillLocal, migrate, openLocal } from "../server/local.js";
 
 let db, films, people;
 const HOST = "http://localhost";
@@ -14,7 +14,7 @@ async function call(path, { cookie, body, headers } = {}) {
   return { status: res.status, cookie: res.headers.get("set-cookie")?.split(";")[0], set: res.headers.get("set-cookie"), ...(await res.json()) };
 }
 let n = 0;
-const form = (more) => ({ name: "Test Person", gmail: `test${++n}@gmail.com`, college: "kmc-manipal", ...more });
+const form = (more) => ({ name: "Test Person", email: `person${++n}@gmail.com`, college: "kmc-manipal", ...more });
 const join = async (more) => { const r = await call("join", { body: form(more) }); assert.equal(r.status, 200, r.error); return r.cookie; };
 const when = (opens, closes) => db.query(`update settings set opens_at = now() + interval '${opens}', closes_at = now() + interval '${closes}'`);
 const open = () => when("-1 day", "1 day"), close = () => when("-2 days", "-1 second");
@@ -24,7 +24,7 @@ before(async () => {
   ({ films, people } = readFilms());
   db = await openLocal();
   await fillLocal(db, { films, people });
-  await db.query("insert into member_gmails values ('naqaabmember')");
+  await db.query("insert into member_emails values ('naqaabmember@gmail.com', 'NQ0001'), ('naqaab.mitmpl2025@learner.manipal.edu', 'NQ0001')");
   await open();
 });
 
@@ -36,14 +36,14 @@ test("the real film list loads, and every address belongs to one film", async ()
   assert.deepEqual(director, ["Christopher Nolan"]);
 });
 
-test("the schema can be run again without losing a vote", async () => {
+test("starting again keeps every vote", async () => {
   const cookie = await join(); await call("ratings", { cookie, body: { ratings: { [MARY]: 4 } } });
-  const { readFile } = await import("node:fs/promises"); await db.exec(await readFile(new URL("../supabase/schema.sql", import.meta.url), "utf8"));
+  await migrate(db);
   assert.deepEqual((await call("me", { cookie })).ratings, { [MARY]: 4 });
 });
 
 test("the first page asks for what it needs", async () => {
-  for (const bad of [{ name: "A" }, { gmail: "someone@learner.manipal.edu" }, { gmail: "a..b@gmail.com" }, { gmail: "x@gmail.com.evil.com" }, { college: "nowhere" }, { college: "other", otherCollege: " " }, { college: "mit-manipal" }, { college: "mit-manipal", year: "1st year" }, { college: "mit-manipal", year: "9th year", branch: "CSE" }])
+  for (const bad of [{ name: "A" }, ...["someone@yahoo.com", "someone@manipal.edu", "some..one@gmail.com", ".someone@gmail.com", "someone.@gmail.com", "some_one@gmail.com", "short@gmail.com", `${"a".repeat(31)}@gmail.com`, "someone@gmail.con", "someone@gmail.com.evil.com", "someone@learner.manipal.com", "some one@gmail.com", "someone", "@gmail.com", "a@b@gmail.com", "", null, 5, ["someone@gmail.com"]].map((email) => ({ email })), { email: "some.one2025@learner.manipal.edu", college: "other", otherCollege: "NITK Surathkal" }, { college: "nowhere" }, { college: "other", otherCollege: " " }, { college: "mit-manipal" }, { college: "mit-manipal", year: "1st year" }, { college: "mit-manipal", year: "9th year", branch: "CSE" }])
     assert.equal((await call("join", { body: form(bad) })).status, 400, JSON.stringify(bad));
   const cookie = await join({ college: "mit-manipal", year: "1st year", branch: "CSE" }), { person } = await call("me", { cookie });
   assert.equal(person.college, COLLEGES[0].name); assert.equal(person.mahe, true); assert.equal(person.id, undefined);
@@ -52,13 +52,33 @@ test("the first page asks for what it needs", async () => {
   assert.equal(other.mahe, false); assert.equal(other.college, "NITK Surathkal");
 });
 
-test("one Gmail is one person, however it is typed, and typing it opens nobody's account", async () => {
-  const cookie = await join({ gmail: "Some.One@gmail.com" });
-  for (const gmail of ["someone@gmail.com", "s.o.m.e.o.n.e+rewind@gmail.com", "SOMEONE@googlemail.com"]) {
-    const r = await call("join", { body: form({ gmail }) }); assert.equal(r.status, 409); assert.equal(r.cookie, undefined);
+test("a Gmail or a learner ID gets you in", async () => {
+  for (const email of ["Some.Body@gmail.com", "some.body.2025@learner.manipal.edu", "SOME.MITMPL2024@Learner.Manipal.edu ", "240905.cse@learner.manipal.edu"]) await join({ email });
+});
+
+test("one email is one person, however it is typed; the same details get you back in", async () => {
+  const cookie = await join({ email: "Some.One@gmail.com", name: "Asha  Rao" }); await call("ratings", { cookie, body: { ratings: { [MARY]: 4 } } });
+  for (const email of ["someone@gmail.com", "s.o.m.e.o.n.e+rewind@gmail.com", "SOMEONE@googlemail.com"]) {
+    const r = await call("join", { body: form({ email, name: "asha rao " }) }); assert.equal(r.status, 200, r.error); assert.equal(r.back, true);
+    assert.deepEqual((await call("me", { cookie: r.cookie })).ratings, { [MARY]: 4 });
   }
-  assert.equal((await call("me", { cookie })).person.name, "Test Person");
-  const race = await Promise.all([1, 2, 3].map(() => call("join", { body: form({ gmail: "race@gmail.com" }) }))); assert.deepEqual(race.map((r) => r.status).sort(), [200, 409, 409]);
+  for (const wrong of [{ name: "Someone Else" }, { name: "Asha Rao", college: "misha-manipal" }]) {
+    const r = await call("join", { body: form({ email: "someone@gmail.com", ...wrong }) }); assert.equal(r.status, 409); assert.equal(r.cookie, undefined);
+  }
+  const taps = await Promise.all([1, 2, 3].map(() => call("join", { body: form({ email: "double.tap@gmail.com" }) }))); assert.deepEqual(taps.map((r) => r.status), [200, 200, 200]);
+  assert.equal((await db.query("select 1 from people where email_key = 'doubletap@gmail.com'")).rows.length, 1);
+});
+
+test("nobody can keep guessing the name behind an email", async () => {
+  await join({ email: "guess.me@gmail.com" });
+  const tries = []; for (let i = 0; i < 12; i++) tries.push((await call("join", { body: form({ email: "guess.me@gmail.com", name: `Guess ${i}` }) })).status);
+  assert.equal(tries[0], 409); assert.equal(tries.at(-1), 429);
+});
+
+test("signing out ends it on that phone only", async () => {
+  const one = await join({ email: "two.phones@gmail.com" }), two = await join({ email: "two.phones@gmail.com" });
+  assert.equal((await call("signout", { cookie: one, body: {} })).out, true);
+  assert.equal((await call("me", { cookie: one })).person, null); assert.equal((await call("me", { cookie: two })).person.name, "Test Person");
 });
 
 test("the cookie can't be read by scripts and is stored only as a fingerprint", async () => {
@@ -68,9 +88,23 @@ test("the cookie can't be read by scripts and is stored only as a fingerprint", 
   assert.equal((await call("ratings", { body: { ratings: { [MARY]: 5 } } })).status, 401);
 });
 
-test("members are recognised by Gmail; nobody can claim it themselves", async () => {
-  assert.equal((await call("me", { cookie: await join({ gmail: "naqaab.member@gmail.com" }) })).person.member, true);
-  assert.equal((await call("me", { cookie: await join({ member: true }) })).person.member, false);
+test("members are recognised by either email, as one person; nobody can claim it themselves", async () => {
+  const cookie = await join({ email: "naqaab.member@gmail.com" }); assert.equal((await call("me", { cookie })).person.member, true);
+  await call("ratings", { cookie, body: { ratings: { [MARY]: 5 } } });
+  const other = await call("join", { body: form({ email: "naqaab.mitmpl2025@learner.manipal.edu" }) });
+  assert.equal(other.back, true); assert.deepEqual((await call("me", { cookie: other.cookie })).ratings, { [MARY]: 5 });
+  assert.equal((await call("join", { body: form({ email: "naqaab.mitmpl2025@learner.manipal.edu", name: "Someone Else" }) })).status, 409);
+  assert.equal((await call("me", { cookie: await join({ member: true, member_id: "NQ0001" }) })).person.member, false);
+});
+
+test("a member list sent late still counts, once for each member", async () => {
+  const first = await join({ email: "late.member@gmail.com" }), second = await join({ email: "late.member2024@learner.manipal.edu" });
+  const list = [["NQ0001", "naqaab.member@gmail.com"], ["NQ0001", "naqaab.mitmpl2025@learner.manipal.edu"], ["NQ0002", "late.member@gmail.com"], ["NQ0002", "late.member2024@learner.manipal.edu"]].map(([member, email]) => ({ member, email }));
+  const send = async (members) => (await db.query("select set_members($1::jsonb) r", [JSON.stringify({ members })])).rows[0].r;
+  assert.deepEqual(await send(list), { members: 2, emails: 4, joined: 2, joined_twice: 1 });
+  assert.equal((await call("me", { cookie: first })).person.member, true); assert.equal((await call("me", { cookie: second })).person.member, false);
+  await send(list.slice(0, 2)); assert.equal((await call("me", { cookie: first })).person.member, false, "taken off the list");
+  await assert.rejects(send([]), /empty/);
 });
 
 test("ratings: saved, changed, taken back; bad ones refused whole", async () => {
@@ -101,7 +135,7 @@ test("reviews: MAHE only, plain text, and hidden ones disappear", async () => {
   assert.equal((await call("review", { cookie, body: { film: MARY, body: "Nice" } })).status, 400);
   assert.equal((await call("review", { cookie, body: { film: MARY, body: "x".repeat(1501) } })).status, 400);
   assert.equal((await call("review", { cookie, body: { film: MARY, body } })).saved, true);
-  const [r] = (await call(`reviews?film=${MARY}`)).reviews; assert.equal(r.body, body); assert.equal(r.gmail, undefined);
+  const [r] = (await call(`reviews?film=${MARY}`)).reviews; assert.equal(r.body, body); assert.equal(r.email, undefined);
   await db.query("update reviews set hidden = true where film = $1", [MARY]); assert.deepEqual((await call(`reviews?film=${MARY}`)).reviews, []);
   assert.equal((await call("review", { cookie, body: { film: MARY, body: "" } })).saved, false);
 });
@@ -130,15 +164,15 @@ test("other websites, huge and broken requests are refused", async () => {
 });
 
 test("visitors' keys can't touch the tables or the functions", async () => {
-  for (const role of ["anon", "authenticated"]) for (const sql of ["select * from people", "insert into member_gmails values ('x')", "select count_votes('{}')", "select whoami('{}')", "select voting_open()"]) {
+  for (const role of ["anon", "authenticated"]) for (const sql of ["select * from people", "insert into member_emails values ('x', 'y')", "select count_votes('{}')", "select whoami('{}')", "select voting_open()", "select set_members('{}')", "select set_prize('{}')", "select sign_out('{}')"]) {
     await db.exec(`set role ${role}`); await assert.rejects(db.query(sql), /permission denied/, `${role}: ${sql}`); await db.exec("reset role");
   }
 });
 
 test("someone can take everything back while voting is open", async () => {
-  const cookie = await join({ gmail: "goodbye@gmail.com" }); await call("ratings", { cookie, body: { ratings: { [MARY]: 2 } } });
+  const cookie = await join({ email: "goodbye@gmail.com" }); await call("ratings", { cookie, body: { ratings: { [MARY]: 2 } } });
   assert.equal((await call("forget", { cookie, body: {} })).gone, true); assert.equal((await call("me", { cookie })).person, null);
-  assert.equal((await db.query("select 1 from people where gmail_key = 'goodbye'")).rows.length, 0);
+  assert.equal((await db.query("select 1 from people where email_key = 'goodbye@gmail.com'")).rows.length, 0);
 });
 
 test("the whole vote: wrap, twin, closing time, counting by hand-checked numbers, results", async () => {
@@ -146,14 +180,15 @@ test("the whole vote: wrap, twin, closing time, counting by hand-checked numbers
   const six = [NOLAN, MARY, MICHAEL, DRISHYAM, "toy-story-5", "obsession"], stars = (list) => Object.fromEntries(six.map((f, i) => [f, list[i]]));
   const voter = async (more, list, picks) => { const cookie = await join(more); await call("ratings", { cookie, body: { ratings: stars(list) } }); const r = await call("ballot", { cookie, body: { picks } }); assert.equal(r.status, 200, r.error); return cookie; };
   const top = (...f) => f.map((film, i) => ({ award: "top", place: i + 1, film }));
-  const a = await voter({ name: "Asha", twinOk: true, gmail: "naqaabmember@gmail.com" }, [5, 4, 3, 2, 1, 4.5], top(NOLAN, MARY));   // a member: 4.5 and 3
+  const a = await voter({ name: "Asha", twinOk: true, email: "naqaabmember@gmail.com" }, [5, 4, 3, 2, 1, 4.5], top(NOLAN, MARY));   // a member: 4.5 and 3
   const b = await voter({ name: "Bala", twinOk: true }, [5, 4, 3, 2, 1, 4], top(MARY, NOLAN));                                    // 3 and 2
   await voter({ name: "Chitra" }, [1, 4, 5, 5, 5, 1], top(MARY, MICHAEL));                                                          // 3 and 2
   await voter({ name: "Dev" }, [1, 4, 5, 5, 5, 1], top(MICHAEL)); await voter({ name: "Esha" }, [1, 4, 5, 5, 5, 1], []);
   const wrap = await call("wrap", { cookie: a });
   assert.equal(wrap.films, 6); assert.equal(wrap.average, 3.3); assert.equal(wrap.top[0], NOLAN); assert.equal(wrap.hot_take, undefined, "others' ratings stay secret while voting is open");
   assert.deepEqual([wrap.twin.name, wrap.twin.shared, wrap.twin.likeness], ["Bala", 6, 98]);
-  await db.query("update people set twin_ok = false where name = 'Bala'"); assert.equal((await call("wrap", { cookie: a })).twin.name, undefined);
+  assert.equal((await call("twin", { cookie: b, body: { ok: false } })).twin_ok, false); assert.equal((await call("twin", { cookie: b, body: { ok: "no" } })).status, 400); assert.equal((await call("wrap", { cookie: a })).twin.name, undefined);
+  assert.equal((await call("review", { cookie: a, body: { film: NOLAN, body: "The best three hours of my year." } })).saved, true);
   const early = await db.query("select count_votes('{}')").catch((e) => e.message); assert.match(early, /Counting starts/);
   assert.equal((await call("results")).status, 404);
 
@@ -166,8 +201,13 @@ test("the whole vote: wrap, twin, closing time, counting by hand-checked numbers
   const { rows: [{ r }] } = await db.query("select count_votes('{}') r"), { rows: [{ r: again }] } = await db.query("select count_votes('{}') r");
   assert.deepEqual(r, again, "the same votes give the same result");
   assert.deepEqual(r.ballot.top.map((x) => [x.place, x.film, Number(x.points), x.voters]), [[1, MARY, 9, 3], [2, NOLAN, 6.5, 2], [3, MICHAEL, 5, 2]]);
-  assert.deepEqual(r.totals, { people: 5, ballots: 4, ratings: 30, reviews: 0 });
+  assert.deepEqual(r.totals, { people: 5, ballots: 4, ratings: 30, reviews: 1 });
   assert.equal((await call("results")).status, 404, "counted is not yet public");
-  await db.query("update settings set published = true"); assert.equal((await call("results")).ballot.top[0].film, MARY);
+  await db.query("update settings set published = true"); 
+  const { rows: [asha] } = await db.query("select id from people where name = 'Asha'"); await db.query("select set_prize($1::jsonb)", [JSON.stringify({ person: asha.id, film: NOLAN, prize: 1 })]);
+  const results = await call("results"); assert.equal(results.ballot.top[0].film, MARY);
+  assert.deepEqual(results.reviews, [{ place: 1, name: "Asha", college: "Kasturba Medical College (KMC), Manipal", member: true, film: NOLAN, body: "The best three hours of my year." }]);
+  assert.equal(results.films[MARY].title, "Project Hail Mary"); assert.match(results.films[NOLAN].poster, /^https:/); assert.equal(JSON.stringify(results).includes("@"), false, "no emails in public");
+  const back = await call("join", { body: form({ email: "naqaabmember@gmail.com", name: "Asha" }) }); assert.equal(back.back, true, "people can still come back for their wrap");
   await assert.rejects(db.query("select count_votes('{}')"), /final/);
 });
