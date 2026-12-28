@@ -1,0 +1,1 @@
+(window.SENSE||={})[67]="don|SB9hP>Eu%2Ad$FKG6kJ3IhVwQgMH$@/cB0<o:w#N%T#W$&#*)J0S:()r*%0[$_<-DK$=3OAT/S.Y9#7p.S7<6d'SQ#4:/X*5+T\ndonated|L|#G)~8D\ndonation|*0NIM=$c><'-%'<L6o)4\ndonor|+bKF,2%k*-:[*p\neighteen|@B/QK96P+q1S)d<*\neighteenth|?u8V<2,]\ngear|,@L0/;#D#q$=\nsue|@2%n#%#H#*(#"

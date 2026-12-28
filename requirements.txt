@@ -1,0 +1,6 @@
+beautifulsoup4
+numpy
+pillow
+playwright
+scikit-learn
+scipy

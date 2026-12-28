@@ -1,0 +1,675 @@
+{
+ "_about": "Cases checked by hand. build.py and credits.py apply them on every run. Add a line here to correct the list. In one_film, the first name is the one shown. right_title takes the title as the sources have it, then the right one. not_a_film takes a title or a Wikidata number, with the reason. short_films takes addresses of short films whose length nobody gives. one_person takes numbers that belong to one person: t with the film catalogue's number, or Q with Wikidata's. somebody_else takes a Wikidata number that the sources give to the wrong person: \"*\" if that person is in none of our films, or the names or films it is wrong for. two_people takes names that look alike and are not one person. about takes a better line for somebody whose entry in Wikidata is off. number takes a Wikidata number and the film-catalogue number that really belongs to that person, \"\" if the one Wikidata gives belongs to somebody else. In one_person, two Wikidata numbers mean somebody whom Wikidata has twice; the first is kept. more_films adds a film that no list has as an entry of its own, with the fields build.py uses. photo_by gives the maker of a photo by the first words of the field on Wikimedia Commons, where makers.py cannot read it. right_director takes the address of a film whose list names somebody else as its director, and the right name.",
+ "one_film": [
+  [
+   "Confession"
+  ],
+  [
+   "My Friend The Sun"
+  ],
+  [
+   "Casa Grande"
+  ],
+  [
+   "From the Ashes: The Pit"
+  ],
+  [
+   "Welcome to Dolly's House"
+  ],
+  [
+   "The Dreamer Cinderella"
+  ],
+  [
+   "Wandance"
+  ],
+  [
+   "Motive for Murder",
+   "M4M: Motive for Murder"
+  ],
+  [
+   "Our Journey for 50 Years",
+   "五十年目の俺たちの旅"
+  ],
+  [
+   "Bou Niye Juddho",
+   "বউ নিয়ে যুদ্ধ"
+  ],
+  [
+   "Onno Pata",
+   "অন্যপাতা"
+  ],
+  [
+   "Baba"
+  ],
+  [
+   "Mobile Suit Gundam Hathaway: The Sorcery of Nymph Circe",
+   "Mobile Suit Gundam: Hathaway's Flash – The Sorcery of Nymph Circe"
+  ],
+  [
+   "Patlabor EZY: File 1",
+   "Patlabor EZY"
+  ],
+  [
+   "Anpanman: Pantan and the Star of Promises",
+   "Anpanman: Pantan to Yakusoku no Hoshi"
+  ],
+  [
+   "Kamen Rider Kabuto 20th: Inheritor of Heaven",
+   "Kamen Rider Kabuto 20th: The One Who Inherits the Heavens"
+  ],
+  [
+   "Veera Kambala",
+   "Birduda Kaumbula"
+  ],
+  [
+   "The Giant Falls",
+   "El último gigante"
+  ],
+  [
+   "The Keeper of the Camphor Tree",
+   "Kusunoki no Bannin"
+  ],
+  [
+   "VHS",
+   "VHS: Viva Horror Stories"
+  ],
+  [
+   "One Man a Week",
+   "Un hombre por semana"
+  ],
+  [
+   "Trial Period",
+   "Viprobuvalnij termin"
+  ],
+  [
+   "Psychopath: The White Rabbit Killer",
+   "Psicópata: El asesino del conejo blanco"
+  ],
+  [
+   "Nothing Between Us",
+   "Nada entre los dos"
+  ],
+  [
+   "Strangers in the Park",
+   "Parque Lezama"
+  ],
+  [
+   "Socias por accidente",
+   "Societies by Accident"
+  ],
+  [
+   "Assassination Classroom the Movie: Our Time",
+   "Gekijōban Ansatsu Kyōshitsu: Minna no Jikan"
+  ],
+  [
+   "Made in Abyss: Awakening Mystery",
+   "Made in Abyss: Mezameru Shinpi"
+  ],
+  [
+   "Girls und Panzer: Motto Love Love Sakusen Desu! – Act 2",
+   "Girls und Panzer: Motto Love Love Sakusen Desu!"
+  ],
+  [
+   "When Mumbo Jumbo Grew Giant",
+   "Mumbo Jumbo"
+  ],
+  [
+   "Voice of the Heart",
+   "Holos sercia"
+  ],
+  [
+   "You, Fireworks, and Our Promise",
+   "Kimi to Hanabi to Yakusoku to"
+  ],
+  [
+   "The Grand Master",
+   "Narkarappor"
+  ],
+  [
+   "Seeds of Peace",
+   "Seeds of Peace: The Life of Fr. Rhoel D. Gallardo, CMF"
+  ],
+  [
+   "Arnie and Barney: The Water Quest",
+   "Arnie & Barney"
+  ],
+  [
+   "De Gaulle: Résistance",
+   "De Gaulle",
+   "De Gaulle: Tilting Iron"
+  ],
+  [
+   "Batman: Knightfall Part 1: Knightfall",
+   "Batman: Knightfall"
+  ]
+ ],
+ "right_title": {
+  "Lady in the Wings": "Lady with the Wings",
+  "Shubh Managal Dhamal": "Shubh Mangal Dhamal",
+  "Maid's Obesession": "Maid's Obsession",
+  "Un gran casa en el desierto": "Una gran casa en el desierto",
+  "K Kh G Gh": "Ka Kha Ga Gha",
+  "Blessing": "Blessed",
+  "가화만死성": "Home Sweet Home",
+  "귀객": "The Uninvited",
+  "7 Қарақшы": "7 Qaraqshy",
+  "Мой друг": "My Friend",
+  "Образ будущего": "Image of the Future",
+  "Пока небо смотрит": "While the Sky Is Watching",
+  "Хейтер": "Hater",
+  "Վիշապն ու Վահագնը": "The Dragon and Vahagn",
+  "הסודות של לאשה": "The Secrets of La'Isha",
+  "Равиоли Оли": "Ravioli Oli",
+  "1026-새로운 세상을 위한": "1026: For a New World",
+  "התכשיט": "The Jewel",
+  "Учитель": "The Teacher",
+  "Країна мрій? Країна дій!": "Land of Dreams? Land of Action!",
+  "와이프": "Wife",
+  "חיים ומוות": "Life and Death",
+  "אליס. שיחות אחרונות": "Alice: Last Conversations",
+  "איליה": "Ilya",
+  "劇場版 アイドルマスター SideM F＠NTASTIC BATTLE FES ～Who goes first～": "The Idolmaster SideM F@ntastic Battle Fes: Who Goes First",
+  "Մոնթե": "Monte",
+  "Bazaar (Murder in the Bulding)": "Bazaar (Murder in the Building)",
+  "Mrs. Lama": "El Set Lamma",
+  "Charlotte Salomon's Lettter": "Charlotte Salomon's Letter"
+ },
+ "right_director": {
+  "the-man-who-carried-the-voices-of-august": "Takeshi Shibata"
+ },
+ "not_a_film": {
+  "Q142574518": "a television series in four parts",
+  "Looney Tunes Collector's Vault": "a series of discs with old cartoons",
+  "Bridget Jones: The Edge Of Reason": "the film of 2004, listed for Singapore without a source",
+  "Q141728163": "a short film of 2003",
+  "Q140249809": "a short film of 1926, misdated in Wikidata",
+  "Q140922184": "a television special of Mickey Mouse Clubhouse+",
+  "Q141989684": "a television special of Spidey and His Amazing Friends",
+  "Godhraa": "came out in 2022 as Dear Vikram",
+  "Kantara: Chapter 2": "still being written at the end of 2026, no date announced",
+  "An Olly Jolly Christmas": "another name for The Angry Birds Movie 3, which is in the list",
+  "Q138603521": "a television series in four parts",
+  "Panchanama": "a web series",
+  "Q116701310": "the film Lakadbaggha of 2023",
+  "Q140355431": "an episode of a web series, shown in cinemas as The Amazing Digital Circus: The Last Act"
+ },
+ "short_films": [
+  "a-breath-of-fresh-air",
+  "a-lonely-night",
+  "chuuraa",
+  "dough-man",
+  "comando-io",
+  "half-a-decade-of-projecting",
+  "kharma",
+  "letters-from-tibet",
+  "piluk",
+  "saint-and-the-sea",
+  "shoot-the-messenger",
+  "the-comet",
+  "the-fading-of-morning-light",
+  "the-lion-does-not-concern-himself",
+  "these-voices-are-real"
+ ],
+ "one_person": [
+  [
+   "Q55633088",
+   "t5034122"
+  ],
+  [
+   "t544980",
+   "t5996707"
+  ],
+  [
+   "t1064957",
+   "t544991"
+  ],
+  [
+   "t5082518",
+   "t6274362"
+  ],
+  [
+   "t1059474",
+   "t6717564"
+  ],
+  [
+   "t3711045",
+   "t6274939"
+  ],
+  [
+   "Q137434679",
+   "Q140568824"
+  ],
+  [
+   "Q113314251",
+   "Q135742134"
+  ],
+  [
+   "Q42400393",
+   "Q113002944"
+  ],
+  [
+   "Q137564416",
+   "Q19667747"
+  ],
+  [
+   "Q12059169",
+   "Q137592228"
+  ],
+  [
+   "Q136690350",
+   "Q142575682"
+  ],
+  [
+   "Q46999136",
+   "Q138447950"
+  ],
+  [
+   "Q126087131",
+   "Q117862383"
+  ],
+  [
+   "Q12098293",
+   "Q139593328"
+  ],
+  [
+   "Q117066146",
+   "Q105319725"
+  ],
+  [
+   "Q137227225",
+   "Q118106694"
+  ],
+  [
+   "Q99292759",
+   "Q131358492"
+  ],
+  [
+   "Q137705116",
+   "Q112446838"
+  ],
+  [
+   "Q107376495",
+   "Q133055084"
+  ],
+  [
+   "Q65128419",
+   "Q139580841"
+  ],
+  [
+   "Q7823300",
+   "Q117862953"
+  ],
+  [
+   "Q134029290",
+   "Q115300710"
+  ],
+  [
+   "Q18223172",
+   "Q117862753"
+  ],
+  [
+   "Q133888450",
+   "Q131178145"
+  ],
+  [
+   "Q141568274",
+   "Q133810031"
+  ],
+  [
+   "Q109334853",
+   "Q131178220"
+  ],
+  [
+   "Q131411440",
+   "Q134487656"
+  ],
+  [
+   "Q119948654",
+   "Q141529278"
+  ],
+  [
+   "Q4849851",
+   "Q108913680"
+  ],
+  [
+   "Q125546341",
+   "Q138992054"
+  ],
+  [
+   "Q16218736",
+   "Q117862798"
+  ],
+  [
+   "Q135984990",
+   "Q125730294"
+  ],
+  [
+   "Q61787995",
+   "Q112741446"
+  ],
+  [
+   "Q136773579",
+   "Q139592207"
+  ],
+  [
+   "Q139580625",
+   "Q135684542"
+  ]
+ ],
+ "somebody_else": {
+  "Q1305934": "*",
+  "Q297": "*",
+  "Q6263670": "*",
+  "Q657730": "*",
+  "Q106259430": "*",
+  "Q711452": "*",
+  "Q18638601": "*",
+  "Q16291788": "*",
+  "Q7607136": "*",
+  "Q314081": "*",
+  "Q12760643": "*",
+  "Q5078667": "*",
+  "Q138007607": "*",
+  "Q363046": "*",
+  "Q81819775": "*",
+  "Q59196461": "*",
+  "Q2380533": "*",
+  "Q5494966": "*",
+  "Q24578743": "*",
+  "Q591234": "*",
+  "Q5954674": "*",
+  "Q16092864": "*",
+  "Q7387328": "*",
+  "Q114835724": "*",
+  "Q349767": "*",
+  "Q4680074": "*",
+  "Q3645949": "*",
+  "Q2939343": "*",
+  "Q126451271": "*",
+  "Q18098781": "*",
+  "Q55932557": "*",
+  "Q5360875": "*",
+  "Q55396889": "*",
+  "Q65569630": "*",
+  "Q141653985": "*",
+  "Q15270254": "*",
+  "Q1673556": "*",
+  "Q2386218": "*",
+  "Q184946": [
+   "i-see-buildings-fall-like-lightning"
+  ],
+  "Q1119678": "*",
+  "Q23418601": "*",
+  "Q16218723": "*",
+  "Q6409437": "*",
+  "Q454220": "*",
+  "Q16106603": "*",
+  "Q3357456": "*",
+  "Q55753891": "*",
+  "Q1910922": "*",
+  "Q17386540": "*",
+  "Q91302717": "*",
+  "Q2763206": "*",
+  "Q47452754": [
+   "tom-and-jerry-forbidden-compass"
+  ],
+  "Q113604340": "*",
+  "Q131178871": "*",
+  "Q28528712": "*",
+  "Q7441168": "*",
+  "Q98083080": "*",
+  "Q17090449": "*",
+  "Q48907809": "*",
+  "Q103831838": "*",
+  "Q130377475": "*",
+  "Q743045": [
+   "shaun-the-sheep-the-beast-of-mossy-bottom"
+  ],
+  "Q644911": [
+   "u-v-f-underground-video-films"
+  ],
+  "Q17612737": [
+   "oscar-shaw"
+  ],
+  "Q1355290": [
+   "last-chance-motel"
+  ],
+  "Q21872695": [
+   "Dushara Vijayan"
+  ],
+  "Q4864991": [
+   "Jayjeet Das"
+  ],
+  "Q7508087": [
+   "Suryamayee Mohapatra"
+  ],
+  "Q7418358": [
+   "Mahasweta Ray"
+  ],
+  "Q97632005": [
+   "Dayinta Melira"
+  ],
+  "Q11773845": [
+   "Cyril Drozda"
+  ],
+  "Q1993617": [
+   "Mira Desiana"
+  ],
+  "Q239415": [
+   "Twilight Creeps"
+  ],
+  "Q80938": [
+   "Ella Bleu Travolta"
+  ],
+  "Q528496": [
+   "Jason Sanjay"
+  ],
+  "Q379604": [
+   "Namashi Chakraborty"
+  ],
+  "Q15935": [
+   "Psalm West"
+  ],
+  "Q1320894": [
+   "Kea Ho"
+  ],
+  "Q2777363": [
+   "Mona Thiba"
+  ],
+  "Q8036844": [
+   "Pat Casey",
+   "Patrick Casey"
+  ],
+  "Q3061565": [
+   "Sacha Galperine"
+  ],
+  "Q22276946": [
+   "Ankit Balhara"
+  ],
+  "Q4791556": [
+   "Arjun Chakraborty"
+  ],
+  "Q7177024": [
+   "melania"
+  ],
+  "Q8020677": [
+   "who-killed-alex-odeh"
+  ],
+  "Q22276849": [
+   "Aparna Ghoshal"
+  ],
+  "Q227123": [
+   "Zoé Bellas"
+  ],
+  "Q97174866": [
+   "vowels"
+  ],
+  "Q75729773": "*",
+  "Q15926886": "*",
+  "Q17504063": "*",
+  "Q5269491": [
+   "oye-bhole-oye-2"
+  ],
+  "Q329151": [
+   "an-island-away-from-you"
+  ],
+  "Q715225": "*",
+  "Q16729300": "heysel-85",
+  "Q61693897": "queerpanorama",
+  "Q5667199": "trinidad"
+ },
+ "two_people": [],
+ "about": {
+  "Q57242609": "American rapper",
+  "Q3340533": "French actor",
+  "Q16213825": "Indian actor",
+  "Q22689985": "Egyptian actor",
+  "Q852949": "Hungarian actor",
+  "Q141989634": "Slovenian actress",
+  "Q122963522": "Indonesian film director and screenwriter",
+  "Q106162130": "French actor",
+  "Q112670412": "German musician and producer",
+  "Q140373863": "Indian filmmaker",
+  "Q133253510": "French filmmaker",
+  "Q108765894": "",
+  "Q75390391": "",
+  "Q25095584": "",
+  "Q104520985": "Indian actor",
+  "Q24186238": "Indian actress",
+  "Q108841611": "",
+  "Q79141409": "",
+  "Q118128288": "",
+  "Q111359316": "",
+  "Q6727572": "Indian stage and film actress",
+  "Q61953725": "Film producer and director",
+  "Q130548387": "Georgian actor",
+  "Q16090635": "President of South Korea from 2022 to 2025",
+  "Q5362676": "Australian actress",
+  "Q78766": "Austrian-German actor",
+  "Q4767988": "Indian actress"
+ },
+ "not_a_poster": [],
+ "number": {
+  "Q11679530": "1293549",
+  "Q136450063": "1196109",
+  "Q69974479": "",
+  "Q5269491": "",
+  "Q125018027": "1147141",
+  "Q7387328": "111670",
+  "Q277300": "584625",
+  "Q11340463": "",
+  "Q21621757": "",
+  "Q4104515": "",
+  "Q99689145": "",
+  "Q4791556": "",
+  "Q28787989": ""
+ },
+ "more_films": [
+  {
+   "title": "Batman: Knightfall Part 2: Knightquest",
+   "dates": [
+    "2026-12-15"
+   ],
+   "director": "Jeff Wamester",
+   "langs": [
+    "English"
+   ],
+   "countries": [
+    "United States"
+   ],
+   "genre": [
+    "Animation",
+    "Superhero"
+   ],
+   "src": [
+    "Wikipedia, one article for both parts"
+   ]
+  },
+  {
+   "title": "De Gaulle: Liberté",
+   "original": "La Bataille de Gaulle : J'écris ton nom",
+   "dates": [
+    "2026-06-26"
+   ],
+   "director": "Antonin Baudry",
+   "langs": [
+    "French"
+   ],
+   "countries": [
+    "France"
+   ],
+   "genre": [
+    "Biography",
+    "Drama",
+    "History"
+   ],
+   "src": [
+    "Wikipedia, one article for both parts"
+   ]
+  }
+ ],
+ "photo_by": {
+  "( . Y . )": "( . Y . )",
+  "ATTN:": "ATTN:",
+  "Andrea Bianchi (director)": "Carlo Carlini",
+  "ColliderVideo.": "ColliderVideo",
+  "Copyright owned by Jeremy Irons": "Jonathan Hession, Showtime",
+  "CorrectieTik, still from": "CorrectieTik",
+  "Creative Hut Institute of Photography": "Creative Hut Institute of Photography",
+  "DescriptionPaloma Faith": "Joshua Hayes",
+  "Die Permission des Bildautors": "",
+  "Edoardo Moretti (photographer)": "Edoardo Moretti",
+  "England Dan and John Ford Coley; this": "Big Tree Records",
+  "Erika Rodriguez": "Erika Rodriguez",
+  "FOTO:Fortepan — ID 125915": "Fortepan / Urbán Tamás",
+  "Filippo Caranti aka": "Filippo Caranti",
+  "Flickr user \"tammylo\"": "Tammy Lo",
+  "Gage - Flickr user Gage Skidmore": "Gage Skidmore",
+  "Johnmaxmena (talk)John Mena": "John Mena",
+  "Jérémie Silvestro (If": "Jérémie Silvestro",
+  "KK varma from": "KK varma",
+  "Karl-Heinz Meurer (--": "Karl-Heinz Meurer",
+  "Keith Mlynarski at": "Keith Mlynarski",
+  "Mark Marek Mark Marek": "Mark Marek Photography",
+  "Neon Tommy, Xizi": "Neon Tommy, Xizi (Cecilia) Hua, edited by Drafnir",
+  "Originl file: Manfred Werner": "Manfred Werner (Tsui), edited by Abu-Dun",
+  "Photo by Aviva Perlman.": "Aviva Perlman",
+  "Photo by Timothy White.": "Timothy White",
+  "Photo from www.lukeford.net": "lukeford.net",
+  "Photo: Rei MomoEdit": "Rei Momo, edited by Lucas",
+  "Photograph by Jim Britt, whose": "Jim Britt",
+  "Photographed by Greg Eichelberger with": "Greg Eichelberger, edited by Kerαunoςcopia",
+  "Photographer JessicaPinney": "JessicaPinney",
+  "Public domain (originally": "MEGA",
+  "Published by Asylum Records": "Asylum Records",
+  "Publisher: Galaxy Studio": "Galaxy Studio",
+  "Punting Cambridge: Website": "Scudamore's Punting Cambridge",
+  "Sakibomb222 at": "Robin Asaki",
+  "Sergio Massa on YouTube": "Sergio Massa, YouTube",
+  "Sina Weibo(新浪微博)@杨超越吧官微": "杨超越吧官微, Sina Weibo",
+  "Slackerwood [Photo": "Debbie Cerda, Slackerwood",
+  "Stephen Cutler Linsley": "Stephen Cutler Linsley",
+  "Terri M. Venesio /": "Terri M. Venesio",
+  "There's no contribution or photographer": "ICMI",
+  "This file is licensed under the Creative Commons Attribution 3.0 Unported license.Attribution: Bollywood Hungama": "Bollywood Hungama",
+  "This photo is available from Serkan": "Serkan Yakın",
+  "This video, screenshot or audio excerpt": "YouTube",
+  "Udo GrimbergChester100": "Udo Grimberg",
+  "Uploader, derivate from": "Associazione Amici di Piero Chiara",
+  "Vinter Sections also known": "Vinter Sections, YouTube",
+  "Vivian Weber (original)": "Vivian Weber, edited by Olimor",
+  "WAJIJIWA Entertainment": "WAJIJIWA Entertainment",
+  "Web Summit - Photo by Stephen McCarthy": "Stephen McCarthy, Web Summit",
+  "[1]": "",
+  "autor: David Konečný": "David Konečný, HaDivadlo",
+  "de:Benutzer:Stefane s original text": "Wolfgang Mitterer",
+  "derivative work: CHristoPHE Image": "Richard Burdett, edited by CHristoPHE",
+  "jennifer JACQUEMART/©": "Jennifer Jacquemart, European Union 2011",
+  "lotteent (official": "lotteent, YouTube",
+  "unknown photographer (exif: Aad Meijer)": "Aad Meijer, Ministerie van Buitenlandse Zaken",
+  "www.promiflash.de": "promiflash.de",
+  "Пресс-служба Главы Республики Саха": "Пресс-служба Главы Республики Саха (Якутия)",
+  "李 承儒, AKB48": "李 承儒, AKB48-Taiwan Clubs",
+  "Uploader's uncle": ""
+ }
+}

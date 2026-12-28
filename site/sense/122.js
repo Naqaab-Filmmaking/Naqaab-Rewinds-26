@@ -1,0 +1,1 @@
+(window.SENSE||={})[122]="asleep|?%#&&/&7%D#V#D%m9f1}#_%0C48j*w&m/1;]@p,N*(3J+/$U\nbump|?r/7%,'(-h$g\ncoffee|<YS?Lq#7#m/1)t%a&c(*?Q)$"
