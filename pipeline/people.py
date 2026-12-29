@@ -1,7 +1,7 @@
 """Puts credits, people and synopses into the database, and writes the small files the site loads when a film, a person or a name is asked for. build.py calls it; the matching itself is done by credits.py.
 
     data/movies.db     people, credits (who did what in which film), synopses, and the views film_credits (one line per film) and filmographies (one line per person and film)
-    site/film/N.js     25 films to a file: cast with characters, director, screenplay, story, music, and the synopsis where it is our own
+    site/film/N.js     25 films to a file: cast with characters, director, screenplay, story, music, the synopsis where it is our own, and stills from the trailers (pictures.py)
     site/who/N.js      every person with their films of 2026, spread over 256 files by their address
     site/names/N.js    the names for the search box, spread over 256 files by the first three letters of each word in them"""
 import collections, json, pathlib, re, sys, unicodedata
@@ -12,7 +12,7 @@ ROLES = dict(cast="c", director="d", writer="w", story="s", music="m"); PER_FILE
 
 def read():
     load = lambda *p: json.loads(ROOT.joinpath(*p).read_text(encoding="utf8")) if ROOT.joinpath(*p).exists() else {}
-    c = load("data", "credits.json"); return dict(films=c.get("films", {}), people=c.get("people", {}), photos=load("data", "cache", "photos.json"), texts=load("by-hand", "synopses.json"))
+    c = load("data", "credits.json"); return dict(films=c.get("films", {}), people=c.get("people", {}), photos=load("data", "cache", "photos.json"), pictures=load("data", "cache", "pictures.json"), texts=load("by-hand", "synopses.json"))
 def directors(P, slug): return ", ".join(tidy(P["people"][a]["name"]) for a in P["films"].get(slug, {}).get("director", []))
 
 # ---------- the same rules as in web/app.js ----------
@@ -37,10 +37,14 @@ def photo(P, w):
 
 def database(db, P, ids, live):
     """ids: address of a film -> its number in the database. live: address -> where the site reads the synopsis when it is not our own. "facts only" marks a line about a film whose story nobody has published."""
-    db.executescript("""DROP VIEW IF EXISTS film_credits; DROP VIEW IF EXISTS filmographies; DROP TABLE IF EXISTS people_search; DROP TABLE IF EXISTS credits; DROP TABLE IF EXISTS people; DROP TABLE IF EXISTS synopses;
+    db.executescript("""DROP VIEW IF EXISTS film_credits; DROP VIEW IF EXISTS filmographies; DROP TABLE IF EXISTS people_search; DROP TABLE IF EXISTS credits; DROP TABLE IF EXISTS people; DROP TABLE IF EXISTS synopses; DROP TABLE IF EXISTS movie_pictures;
     CREATE TABLE people(id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, other_names TEXT, about TEXT, born INTEGER, films INTEGER NOT NULL, photo_url TEXT, photo_by TEXT, photo_licence TEXT, photo_page TEXT, wikidata_id TEXT, tmdb_id INTEGER);
     CREATE TABLE credits(movie_id INTEGER NOT NULL REFERENCES movies(id), role TEXT NOT NULL CHECK(role IN ('actor','director','screenplay','writer','story','music')), place INTEGER NOT NULL, person_id INTEGER NOT NULL REFERENCES people(id), character TEXT, PRIMARY KEY(movie_id, role, place)) WITHOUT ROWID;
-    CREATE TABLE synopses(movie_id INTEGER PRIMARY KEY REFERENCES movies(id), synopsis TEXT, source TEXT NOT NULL CHECK(source IN ('own words','facts only','film catalogue','Wikipedia')), written_from TEXT);""")
+    CREATE TABLE synopses(movie_id INTEGER PRIMARY KEY REFERENCES movies(id), synopsis TEXT, source TEXT NOT NULL CHECK(source IN ('own words','facts only','film catalogue','Wikipedia')), written_from TEXT);
+    CREATE TABLE movie_pictures(movie_id INTEGER NOT NULL REFERENCES movies(id), place INTEGER NOT NULL, url TEXT NOT NULL, PRIMARY KEY(movie_id, place)) WITHOUT ROWID;""")
+    for s, i in ids.items():
+        stills = [f"https://i.ytimg.com/vi/{v}/{'maxres' if big else 'sd'}{x[0]}.jpg" for v, big, a in P["pictures"].get(P["imdb"].get(s), {}).get("v", []) for x in a]
+        db.executemany("INSERT INTO movie_pictures VALUES(?,?,?)", [(i, n, u) for n, u in enumerate(stills, 1)])
     number = {}
     for i, (a, w) in enumerate(P["people"].items(), 1):
         n = len({f[0] for f in w["films"] if f[0] in ids})
@@ -74,7 +78,7 @@ def site(P, order, langs):
         n = tidy(people[a]["name"]); return "|".join(cut([n, "" if address(n) == a else a, tidy(char)]))
     films = {}
     for i, s in enumerate(order):
-        c = P["films"].get(s, {}); films.setdefault(i // PER_FILE, []).append(cut([[named(*x) if role == "cast" else named(x) for x in c.get(role, [])] or 0 for role in ROLES] + [c["as"][0] if c.get("writer") else 0, P["texts"].get(s, {}).get("text", 0)]) or 0)
+        c = P["films"].get(s, {}); films.setdefault(i // PER_FILE, []).append(cut([[named(*x) if role == "cast" else named(x) for x in c.get(role, [])] or 0 for role in ROLES] + [c["as"][0] if c.get("writer") else 0, P["texts"].get(s, {}).get("text", 0), ";".join(",".join([v, str(big), *stills]) for v, big, stills in P["pictures"].get(P.get("imdb", {}).get(s), {}).get("v", []))]) or 0)
     write("film", "CREW", films)
     who = {n: {} for n in range(SHELVES)}; names = {n: [] for n in range(SHELVES)}; top, taken = [], collections.Counter(); fame = lambda a: -sum(1 / (1 + row[s] / 300) for s in {f[0] for f in people[a]["films"] if f[0] in row})
     for a in sorted(people, key=fame):

@@ -20,7 +20,7 @@ Once: `npm install`. Then `npm run dev` and open http://localhost:8027. Voting i
 
 ## Put it live
 
-1. In Supabase, make a new project in **Mumbai** (not the Naqaab website's one). Its region can't be changed later.
+1. The Supabase project (not the Naqaab website's one) is in **Tokyo**. `vercel.json` runs the API there too (`hnd1`), because one request asks the database several times. If the project ever moves, change `regions` with it.
 2. `npx supabase login`, then `npx supabase link --project-ref <the project's ref>`.
 3. `npm run seed`, then `npx supabase db push --remote --include-seed`. Without `--remote` it only looks for a database on this computer. This makes the tables and loads the films.
 4. Copy `.env.example` to `.env.local` and fill in the address and the secret key. That file never goes into git. Then `npm run admin members <member list as CSV>` and `npm run admin status`.
@@ -56,7 +56,7 @@ An error always comes as `{error: "words for the visitor"}`.
 ## Who gets in
 
 - An email is a Gmail (`@gmail.com`) or a learner ID (`@learner.manipal.edu`). Dots and capitals in a Gmail make no difference: it is still one person.
-- No code is sent, so an email isn't proof of who someone is. To get back in on another device they enter the same name and college too, and can try 10 times in 10 minutes.
+- No code is sent, so an email isn't proof of who someone is. To get back in on another device they enter the same name and college too, and at MIT Manipal the year of study, and can try 10 times in 10 minutes. A shorter name counts (Asha for Asha Rao), another name, college or year doesn't, and the answer never says which one was wrong. With `back: true` ("I have been here before") nobody new is made: an email nobody joined with gets a 404, so someone who types their other email doesn't end up with a second, empty account. The branch isn't asked again. If someone can't remember what they entered, `npm run admin people` shows it.
 - The member list is a CSV with one person per line: Naqaab ID, position and any of their emails. The position is a badge on their profile, on My Rewind and beside their reviews, where everyone sees it: Naqaab Workcomm, Naqaab Mancomm, or for the board what they do, such as Naqaab President. Both emails lead to the same account, so a member has one ballot. Send the list again whenever it changes: people who already joined are marked too.
 
 ## Public reviews

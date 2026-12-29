@@ -20,6 +20,7 @@ Open it with any SQLite program, such as DB Browser for SQLite.
 | `movie_languages`, `movie_countries`, `movie_genres`, `movie_sources` | One row per film and value |
 | `people` | One row per person: name, other spellings, a short description, photo with photographer and licence, Wikidata and catalogue numbers |
 | `credits` | Who did what in which film: actor (with character), director, screenplay, writer, story, music |
+| `movie_pictures` | Links to stills from the trailers, in the order the film window shows them |
 | `synopses` | The synopsis, or where the site gets it from |
 | `movie_taste`, `movie_themes`, `movie_groups`, `taste_groups`, `similar_movies` | The similar-films model |
 | `movie_search`, `people_search` | Full-text indexes |

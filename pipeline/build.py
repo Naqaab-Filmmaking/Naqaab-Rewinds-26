@@ -1,5 +1,5 @@
 """Merge every cached source into data/movies.db (SQLite) and site/index.html (the files in web/ with the data put inside them)."""
-import sys, json, re, html, shutil, difflib, sqlite3, datetime, pathlib, unicodedata, collections, urllib.parse
+import sys, json, re, base64, hashlib, html, shutil, difflib, sqlite3, datetime, pathlib, unicodedata, collections, urllib.parse
 sys.path.insert(0, str(pathlib.Path(__file__).parent)); sys.stdout.reconfigure(encoding="utf8")
 import lists, credits, people as crew
 ROOT = pathlib.Path(__file__).parent.parent; C = ROOT / "data" / "cache"; TODAY = datetime.date.today().isoformat(); YEAR = "2026"
@@ -376,8 +376,9 @@ with db:
     CREATE VIEW all_movies AS SELECT m.id, m.title, m.original_title, m.release_date, m.status, (SELECT group_concat(language, ', ') FROM movie_languages WHERE movie_id=m.id) AS languages, (SELECT group_concat(country, ', ') FROM movie_countries WHERE movie_id=m.id) AS countries, (SELECT group_concat(genre, ', ') FROM movie_genres WHERE movie_id=m.id) AS genres, m.director, m.poster_url, m.wikipedia_url, m.imdb_id, m.tmdb_id FROM movies m;""")
 sys.path.append(str(ROOT / "taste")); import publish; TASTE = publish.read()   # What the taste model found the last time it ran.
 TOLD = load("texts.json"); LIVE = {f.slug: "film catalogue" if f.imdb and TOLD.get(f.imdb, {}).get("text") else "Wikipedia" for f in films if f.imdb and TOLD.get(f.imdb, {}).get("text") or "//en." in f.wiki}   # As in web/app.js: the catalogue first, then the English article.
+PEOPLE["imdb"] = {f.slug: f.imdb for f in films}
 with db: publish.database(db, TASTE, {f.slug: f["id"] for f in films}); crew.database(db, PEOPLE, {f.slug: f["id"] for f in films}, LIVE)
-db.execute("VACUUM"); db.close()
+db.execute("ANALYZE"); db.execute("VACUUM"); db.close()
 
 # ---------- the page ----------
 # Best known first, so row order is itself the default order. Each field is one long string, which compresses far better than one record per film.
@@ -410,15 +411,17 @@ short = lambda d: "" if not d else "0" if len(d) == 4 else d[5:].replace("-", ""
 web = lambda n: (ROOT / "web" / n).read_text(encoding="utf8")
 FIELDS = dict(t=lambda f: f.title, o=lambda f: f.original, d=lambda f: short(f.date), p=lambda f: f.credited, l=lambda f: ",".join(at["langs"][v] for v in f.langs), c=lambda f: ",".join(at["countries"][v] for v in f.countries), g=lambda f: ",".join(at["genre"][v] for v in f.genre),
     i=poster_code, h=lambda f: tint(f) + ("!" if f.poster and not fits(f) else ""), w=wiki_code, m=lambda f: f.imdb.removeprefix("tt"), s=lambda f: f.link)
-data = dict(langs=ix["langs"], countries=ix["countries"], genres=ix["genre"], stamp=publish.stamp([f.slug for f in page_rows], TASTE, PEOPLE, publish.senses(), publish.guesses()), **{k: "\n".join(re.sub(r"\s+", " ", v(f)) for f in page_rows) for k, v in FIELDS.items()})
+WRITERS = [(ROOT / p).read_text(encoding="utf8") for p in ("pipeline/people.py", "taste/publish.py", "taste/guess.py")]   # Browsers keep the small files for a year, so a change in how they are written needs a new stamp too.
+data = dict(langs=ix["langs"], countries=ix["countries"], genres=ix["genre"], stamp=publish.stamp([f.slug for f in page_rows], TASTE, PEOPLE, publish.senses(), publish.guesses(), WRITERS), **{k: "\n".join(re.sub(r"\s+", " ", v(f)) for f in page_rows) for k, v in FIELDS.items()})
+OURS = {p.stem for p in (ROOT / "web" / "assets" / "own").glob("*.webp")}; data["own"] = [i for i, f in enumerate(page_rows) if {f.slug, f.slug + "-p"} <= OURS]   # Films whose still and poster are here as well (pipeline/wall.py).
 esc = lambda s: html.escape(s, quote=True)
 def sharp(f):
     """Lets the browser take the 500px copy where the screen can show it, as card() in web/app.js does."""
     return f' srcset="{esc(light(f))} 300w, {esc(f.poster)} 500w" sizes="(min-width:560px) 180px, 46vw"' if re.search(r"/poster/medium/|\?w=500$", f.poster) else ""
 def first_card(i, f):
     """The same markup as inside() in web/app.js, so the first posters show before any script has run."""
-    c = hexes(tint(f)); kind = " · ".join(filter(None, (", ".join(f.langs), ", ".join(f.genre[:2]))))
-    return f'''<li data-i="{i}"><a class="card" href="#film={esc(f.slug)}"><span class="poster{"" if fits(f) else " fit"}" style="{f"--a:#{c[:3]};--b:color-mix(in srgb,#{c[:3]},#{c[3:]});--c:#{c[3:]}" if c else ""}"><img class="in" alt="" src="{esc(light(f))}"{sharp(f)} fetchpriority="{"high" if i < 4 else "auto"}"></span><span class="text"><span class="name">{esc(f.title)}</span><span class="when">{esc(kind)}</span></span></a></li>'''
+    c = hexes(tint(f)); kind = " · ".join(filter(None, (", ".join(f.langs), ", ".join(f.genre[:2])))); own = f.slug + "-p" in OURS and fits(f)
+    return f'''<li data-i="{i}"><a class="card" href="#film={esc(f.slug)}"><span class="poster{"" if fits(f) else " fit"}" style="{f"--a:#{c[:3]};--b:color-mix(in srgb,#{c[:3]},#{c[3:]});--c:#{c[3:]}" if c else ""}"><img class="in" alt="" src="{f"assets/own/{f.slug}-p.webp" if own else esc(light(f))}"{"" if own else sharp(f)} fetchpriority="{"high" if i < 4 else "auto"}"></span><span class="text"><span class="name">{esc(f.title)}</span><span class="when">{esc(kind)}</span></span></a></li>'''
 DRAWN = json.loads(web("opening.json"))
 def mark(name, *parts):
     """The club's name and the title as shapes, for the header and wherever the opening can't play. A second part, the year, may have its own colour."""
@@ -426,8 +429,13 @@ def mark(name, *parts):
     draw = lambda p: "".join("M" + " ".join(f"{x - min(xs)} {top - y}" for x, y in zip(c[::2], c[1::2])) + "z" for l in p for c in l)
     SHAPE[name] = f"{max(xs) - min(xs)}/{top - min(ys)}"
     return f'<symbol id="m-{name}" viewBox="0 0 {max(xs) - min(xs)} {top - min(ys)}">' + "".join(f'<path{" style=\"fill:var(--late,currentColor)\"" if k else ""} d="{draw(p)}"/>' for k, p in enumerate(parts)) + '</symbol>'
+def guard(html):
+    """Tells the browser which scripts belong to this page, by their fingerprints. Anything that somebody might manage to slip in, in a review or a name, is never run."""
+    own = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in re.findall(r"<script>(.*?)</script>", html, re.S))
+    rule = f"default-src 'none'; script-src 'self' {own}; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self' https://v3-cinemeta.strem.io https://cinemeta-live.strem.io https://en.wikipedia.org; form-action 'self'; base-uri 'none'"
+    assert html.count("<!--GUARD-->") == 1; return html.replace("<!--GUARD-->", f'<meta http-equiv="Content-Security-Policy" content="{rule}">')
 SHAPE = {}; MARKS = mark("club", DRAWN["club"]) + mark("title", DRAWN["title"][:7], DRAWN["title"][7:])
-page = web("page.html").replace("/*STYLES*/", web("styles.css")).replace("/*OPENING*/", web("opening.js").replace("/*LETTERS*/", json.dumps(DRAWN, separators=(",", ":")))).replace("/*SCRIPT*/", web("app.js").replace("/*SWIRL*/", web("swirl.js")).replace("/*GUESS*/", web("guess.js")).replace("/*VOTE*/", web("vote.js"))).replace("<!--MARKS-->", MARKS).replace("--nav:0px", f"--nav:0px;--club:{SHAPE['club']};--title:{SHAPE['title']}")
+page = web("page.html").replace("/*STYLES*/", web("styles.css")).replace("/*OPENING*/", web("opening.js").replace("/*LETTERS*/", json.dumps(DRAWN, separators=(",", ":")))).replace("/*SCRIPT*/", web("app.js").replace("/*SWIRL*/", web("swirl.js")).replace("/*GUESS*/", web("guess.js")).replace("/*VOTE*/", web("vote.js"))).replace("<!--MARKS-->", MARKS).replace("/*STAMP*/", data["stamp"]).replace("--nav:0px", f"--nav:0px;--club:{SHAPE['club']};--title:{SHAPE['title']}")
 # Comments and indentation are for whoever edits these files, not for visitors.
 bare = lambda t: "\n".join(x for x in (y.strip() for y in t.splitlines()) if x and not x.startswith("//") and not (x.startswith("/*") and x.endswith("*/") and x != "/*MOVIE DATA*/"))
 page = bare(page)
@@ -435,7 +443,7 @@ parts = {"/*MOVIE DATA*/": "window.FILMS=" + json.dumps(data, ensure_ascii=False
 }
 for k in parts: assert page.count(k) == 1, k
 # The data goes inside the page, so index.html works on its own, wherever it is opened or hosted.
-(ROOT / "site" / "index.html").write_text(re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], page), encoding="utf8", newline="\n")
+(ROOT / "site" / "index.html").write_text(guard(re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], page)), encoding="utf8", newline="\n")
 shutil.rmtree(ROOT / "site" / "assets", ignore_errors=True); shutil.copytree(ROOT / "web" / "assets", ROOT / "site" / "assets")   # Pictures and the title font.
 publish.site(TASTE, [f.slug for f in page_rows]); publish.watch([f.slug for f in page_rows]); crew.site(PEOPLE, [f.slug for f in page_rows], {f.slug: f.langs for f in page_rows})
 

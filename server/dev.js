@@ -10,7 +10,7 @@ import { fillLocal, openLocal } from "./local.js";
 import { readMembers } from "./members.js";
 
 const ROOT = path.resolve(import.meta.dirname, ".."), SITE = path.join(ROOT, "site"), PORT = 8027;
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".webp": "image/webp", ".woff": "font/woff" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".png": "image/png", ".js": "text/javascript; charset=utf-8", ".webp": "image/webp", ".woff": "font/woff" };
 await mkdir(path.join(ROOT, ".private"), { recursive: true });
 const db = await openLocal(path.join(ROOT, ".private", "dev-db"));
 await fillLocal(db, readFilms());
@@ -27,7 +27,8 @@ createServer(async (req, res) => {
     res.writeHead(answer.status, Object.fromEntries(answer.headers));
     return res.end(Buffer.from(await answer.arrayBuffer()));
   }
-  const file = path.join(SITE, path.normalize(decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
+  let name; try { name = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname); } catch { name = "/nothing"; }   // A broken address must not stop the server.
+  const file = path.join(SITE, path.normalize(name));
   const body = file.startsWith(SITE + path.sep) ? await readFile(file).catch(() => null) : null;
   res.writeHead(body ? 200 : 404, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-store" });
   res.end(body ?? "Not found");

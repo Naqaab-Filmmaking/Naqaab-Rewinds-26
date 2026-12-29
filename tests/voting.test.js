@@ -84,10 +84,27 @@ test("one email is one person, however it is typed; the same details get you bac
   assert.equal((await db.query("select 1 from people where email_key = 'doubletap@gmail.com'")).rows.length, 1);
 });
 
+test("coming back: small differences are fine, and it never makes a second account", async () => {
+  const cookie = await join({ email: "back.again@gmail.com", name: "Asha Raghavan Iyer", college: "mit-manipal", year: "1st year", branch: "CSE" }); await call("ratings", { cookie, body: { ratings: { [MARY]: 4 } } });
+  const back = (more) => call("join", { body: { name: "Asha Raghavan Iyer", email: "backagain@gmail.com", college: "mit-manipal", year: "1st year", back: true, ...more } });
+  for (const name of ["asha", "Asha R", "Iyer, Asha", "Asharaghavaniyer", "Asha Raghavan Iyer Menon"]) { const r = await back({ name }); assert.equal(r.status, 200, name); assert.equal(r.back, true); assert.deepEqual((await call("me", { cookie: r.cookie })).ratings, { [MARY]: 4 }); }
+  for (const wrong of [{ name: "Asha Menon" }, { name: "A R" }, { college: "misha-manipal" }, { year: "2nd year" }]) { const r = await back(wrong); assert.equal(r.status, 409, JSON.stringify(wrong)); assert.equal(r.cookie, undefined); }
+  await db.query("delete from hits");   // Enough tries for now, or the limit on guessing would answer.
+  const people = async () => (await db.query("select count(*)::int n from people")).rows[0].n, before = await people(), other = await back({ email: "asha.mitmpl2025@learner.manipal.edu" });
+  assert.equal(other.status, 404); assert.equal(other.cookie, undefined); assert.equal(await people(), before);
+  assert.deepEqual((await db.query("select name, year, branch from people where email_key = 'backagain@gmail.com'")).rows, [{ name: "Asha Raghavan Iyer", year: "1st year", branch: "CSE" }], "what they said first stays");
+  assert.equal((await back({ year: undefined })).status, 400); assert.equal((await call("join", { body: form({ email: "back.again@gmail.com", name: "Asha Raghavan Iyer", college: "mit-manipal", year: "4th year", branch: "CSE" }) })).status, 409, "the usual form checks the year too");
+});
+
 test("nobody can keep guessing the name behind an email", async () => {
   await join({ email: "guess.me@gmail.com" });
   const tries = []; for (let i = 0; i < 12; i++) tries.push((await call("join", { body: form({ email: "guess.me@gmail.com", name: `Guess ${i}` }) })).status);
   assert.equal(tries[0], 409); assert.equal(tries.at(-1), 429);
+  // Dots and "+anything" lead to the same Gmail account, so they share its tries.
+  await join({ email: "same.box@gmail.com" });
+  const ways = ["samebox", "s.amebox", "sa.mebox", "sam.ebox", "same.box", "samebox+1", "samebox+2", "s.a.m.e.b.o.x+3"], more = [];
+  for (let i = 0; i < 12; i++) more.push((await call("join", { body: form({ email: `${ways[i % 8]}@${i % 2 ? "gmail" : "googlemail"}.com`, name: `Guess ${i}` }) })).status);
+  assert.equal(more[0], 409); assert.equal(more.at(-1), 429);
 });
 
 test("signing out ends it on that phone only", async () => {
@@ -101,6 +118,12 @@ test("the cookie can't be read by scripts and is stored only as a fingerprint", 
   assert.equal((await db.query("select 1 from sessions where hash = $1", [r.cookie.split("=")[1]])).rows.length, 0);
   assert.equal((await call("me", { cookie: "rewind=" + "a".repeat(43) })).person, null);
   assert.equal((await call("ratings", { body: { ratings: { [MARY]: 5 } } })).status, 401);
+});
+
+test("a sign-in ends after 30 days, on the server too", async () => {
+  const cookie = await join({ email: "long.ago@gmail.com" }); assert.equal((await call("me", { cookie })).person.name, "Test Person");
+  await db.query("update sessions set made_at = now() - interval '31 days' where person = (select id from people where email_key = 'longago@gmail.com')");
+  assert.equal((await call("me", { cookie })).person, null); assert.equal((await call("review", { cookie, body: { film: MARY, body: "Twenty letters and a few more." } })).status, 401);
 });
 
 test("members are recognised by either email, as one person; nobody can claim it themselves", async () => {
@@ -257,9 +280,10 @@ test("the Letterboxd zip is opened by the page itself", async () => {
     return new File([Buffer.concat([...parts, dir, end])], "letterboxd.zip");
   };
   const top = "Date,Name,Year,Letterboxd URI", ratings = `${top},Rating\n2026-02-01,The Odyssey,2026,x,4.5\n2026-02-02,"One, ""Two""",2026,x,3\n2026-01-01,Heat,1995,x,5\n`, watched = `${top}\n2026-02-01,The Odyssey,2026,x\n2026-02-05,Obsession,2026,x\n`;
-  const want = [["The Odyssey", 4.5], ['One, "Two"', 3], ["Obsession", 0]], got = async (f) => logged(await unzip(f)).map((x) => [x.title, x.stars]);
+  const want = [["The Odyssey", 4.5], ['One, "Two"', 3], ["Obsession", 0]], got = async (f) => logged(await unzip(f)).films.map((x) => [x.title, x.stars]);
   const files = (dir) => [[`${dir}deleted/ratings.csv`, ratings.replace("4.5", "1")], [`${dir}profile.csv`, "Username\nx"], [`${dir}ratings.csv`, ratings], [`${dir}watched.csv`, watched]];
   assert.deepEqual(await got(zip(files(""))), want); assert.deepEqual(await got(zip(files("letterboxd-x/"), 0)), want, "packed again with a folder, and not compressed");
+  const old = logged({ "ratings.csv": `${top},Rating\r\n2026-02-01,Heat,1995,x,5\r\n2026-02-01,Dune,2021,x,4\r\n` }); assert.deepEqual([old.films.length, old.read, old.last], [0, 2, 2021], "the page can say what was in a file without films of this year");
   assert.deepEqual(await got(new File(["\ufeff" + ratings], "ratings.csv")), want.slice(0, 2));
   await assert.rejects(got(zip([["notes.txt", "hi"]])), /not from Letterboxd/); await assert.rejects(got(new File([(await zip(files("")).arrayBuffer()).slice(0, 200)], "half.zip")), /broken/);
   await assert.rejects(got(new File(["hello"], "a.csv")), /Add the zip file/);
@@ -323,4 +347,14 @@ test("the whole vote: wrap, twin, closing time, counting by hand-checked numbers
   assert.equal(results.films[MARY].title, "Project Hail Mary"); assert.match(results.films[NOLAN].poster, /^https:/); assert.equal(JSON.stringify(results).includes("@"), false, "no emails in public");
   const back = await call("join", { body: form({ email: "naqaabmember@gmail.com", name: "Asha" }) }); assert.equal(back.back, true, "people can still come back for their wrap");
   await assert.rejects(db.query("select count_votes('{}')"), /final/);
+});
+
+test("films from Letterboxd are found under other spellings, and never mixed up with their sequels", () => {
+  const read = (f) => readFileSync(new URL(`../web/${f}`, import.meta.url), "utf8"), page = read("vote.js"), cut = page.slice(page.indexOf("const plain1 ="), page.indexOf("const DO = {"));
+  const near = new Function(`${read("app.js").match(/^const fold = .*$/m)[0]}\n${cut}; return near;`)();
+  const titles = ["Ankam Attahasam", "Jana Nayagan", "Karuppu", "Scream 7", "Vaazha II: Biopic of a Billion Bros", "The Paradise", "Toxic", "King", "Peddi", "Spider-Man: Brand New Day"];
+  const look = (t) => { const r = near(t, titles.map((x, i) => [i, x])); return r && [titles[r[0]], r[1]]; };
+  assert.deepEqual(look("Angam Attahasam"), ["Ankam Attahasam", true]); assert.deepEqual(look("Jananayagan"), ["Jana Nayagan", true]); assert.deepEqual(look("Spiderman Brand New Day"), ["Spider-Man: Brand New Day", true]);
+  assert.deepEqual(look("Vaazha 2"), ["Vaazha II: Biopic of a Billion Bros", false], "a part of the title is only a suggestion"); assert.deepEqual(look("Paradise"), ["The Paradise", false]); assert.deepEqual(look("Toxic: A Fairy Tale for Grown-ups"), ["Toxic", false]);
+  for (const t of ["Scream 6", "Peddi 2", "Some Other Film", "Kin", ""]) assert.equal(look(t), null, t);
 });

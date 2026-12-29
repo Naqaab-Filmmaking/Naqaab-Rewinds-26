@@ -1,1 +1,1 @@
-(window.SENSE||={})[63]="lobby|*y<>%S&b3T"
+(window.SENSE||={})[63]="lobby|*y<?%S&b3T"

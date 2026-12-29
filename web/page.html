@@ -6,11 +6,21 @@
 <title>Naqaab Rewinds'26</title>
 <meta name="description" content="Rate every film you watched this year, pick your winners, write reviews and get your own movie wrap. By Naqaab, the film club of MIT Manipal.">
 <meta name="theme-color" content="#08080a">
+<!--GUARD-->
 <link rel="preconnect" href="https://live.metahub.space">
+<link rel="preconnect" href="https://images.metahub.space">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
 <link rel="preconnect" href="https://upload.wikimedia.org">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2308080a'/%3E%3Cpath d='M16 8L6 16l10 8zM26 8l-10 8 10 8z' fill='%23efb542'/%3E%3C/svg%3E">
+<link rel="icon" href="assets/icon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="assets/icon-48.png" type="image/png" sizes="48x48">
+<link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="preload" href="assets/anton.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="watch.js?v=/*STAMP*/" as="script" fetchpriority="low">
+<script>
+// These two answers are asked for while the page itself is still arriving. api() in vote.js picks them up.
+if (location.protocol !== 'file:') { document.documentElement.className = /[#&]go=/.test(location.hash) ? 'waking going' : 'waking'; window.early = {status: fetch('/api/status'), me: fetch('/api/me')}; for (const k in early) early[k].catch(() => {}); }
+</script>
 <style>
 /*STYLES*/
 </style>

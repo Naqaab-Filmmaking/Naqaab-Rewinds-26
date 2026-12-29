@@ -5,11 +5,11 @@
 | `page.html` | The frame of the page, with places for the styles, the script and the films |
 | `styles.css` | How it looks, on phones first and then on wider screens |
 | `app.js` | How it works. Its headings follow the page: search, people, sentences, sorting and filtering, cards, the list, one film, filters, wiring |
-| `vote.js` | Everything that needs the server: signing in, the guide, swiping, stars, My Rewind, awards, reviews, Letterboxd, the wrap and You. It is put into `app.js` at the line `/*VOTE*/`. Without the server the site is a plain list of films. The Letterboxd zip is opened in the browser, and only films from this year are sent |
+| `vote.js` | Everything that needs the server: signing in, the guide, swiping, stars, My Rewind, awards, reviews, Letterboxd, the wrap and You. It is put into `app.js` at the line `/*VOTE*/`. Without the server the site is a plain list of films. The Letterboxd zip is opened in the browser, and only films from this year are sent. `near()` finds films that are spelled another way there (Angam or Ankam): the same sound is ticked, a merely close title is only suggested |
 | `guess.js` | Which films someone probably watched, see below. Put in at `/*GUESS*/` |
 | `swirl.js` | The endless spiral of about 250 posters on the wrap page and in the guide, drawn by the graphics card. Put in at `/*SWIRL*/` |
 | `opening.js`, `opening.json` | The opening. The letters, the film scenes and their places are in the JSON file |
-| `assets/` | Pictures and the heading font for the opening, the sign-in and the guide. `python pipeline/opening.py` makes the pictures, and `python pipeline/wall.py` makes the sheet of 196 small posters for the spiral (`wall.webp`, `wall-s.webp` for phones, `wall.json`) |
+| `assets/` | Pictures and the heading font for the opening and the guide. `python pipeline/opening.py` makes the pictures, and `python pipeline/wall.py` makes the posters behind the sign-in and at the top of the films page (`own/`) and the sheet of 196 small posters for the spiral (`wall.webp`, `wall-s.webp` for phones, `wall.json`) |
 
 After a change, run `python pipeline/build.py`. It puts the code and the data into `site/index.html`, and copies `assets/`. No framework and no other build tool is needed.
 
@@ -87,12 +87,20 @@ Its limit: the sums say what is likely, not what is true, and invented people ar
 
 - `site/index.html` holds the whole list. Only the cards near the screen exist, but the scrollbar covers every film.
 - The first eight cards are written into the HTML, so they show before any script runs.
-- Everything else comes in small files when it is asked for: `site/film/` (credits and our synopses, 25 films a file), `site/who/` (people), `site/names/` (people in the search box), `site/sense/` (what everyday words mean) and `site/alike/` (similar films). `site/watch.js` holds the starting numbers for the films they probably watched.
+- Everything else comes in small files when it is asked for: `site/film/` (credits, our synopses and pictures from the trailers, 25 films a file), `site/who/` (people), `site/names/` (people in the search box), `site/sense/` (what everyday words mean) and `site/alike/` (similar films). `site/watch.js` holds the starting numbers for the films they probably watched.
 - Posters use Wikipedia's 250-pixel copy when there is one, about a third of the size of the original. If a copy fails, or Wikipedia is slow to send it, the original loads instead.
 - Each card starts in colours taken from its own poster.
 - Search uses an index of every word in titles, original titles, directors, languages, countries and genres. It allows for typing slips and for the different ways Indian titles are spelled in English.
 
 - If the voting service does not answer, the page asks again, then shows the plain list and keeps asking behind it.
+
+## After a refresh
+
+The page keeps what it last showed on the device (`remember` and `resume` in `vote.js`): the person, their stars, the film in front, the ones coming up, the rows and how far down they were. It draws that at once, then asks the server, and draws again only when something is different. So a slow server, or none, takes nothing away. Signing out clears it, in every open tab. The 120 best-known films have a still and a poster in `assets/own/`, because the other site can take five seconds for one picture.
+
+`pipeline/build.py` also writes into the page which scripts belong to it, by their fingerprints (`guard`). Any other script is never run. A new outside address for the page to read from has to be added there.
+
+`python pipeline/icon.py "path to NQ Logo Transparent White.png"` makes the picture on the browser tab.
 
 ## Rules this site keeps
 
@@ -101,4 +109,6 @@ Its limit: the sums say what is likely, not what is true, and invented people ar
 - No release dates, sources, scores or group names in view.
 - No long dashes in any text.
 - No dates of the vote, and nothing about what is inside the wrap.
-- Posters and photos are linked, not copied. The scenes in the opening, the sign-in and the guide and the sheet of posters for the spiral are the exception: they are small copies, so nothing stutters. The right picture or none.
+- Posters and photos are linked, not copied. The scenes in the opening and the guide, the wall behind the sign-in and the sheet of posters for the spiral are the exception: they are small copies, so nothing stutters. The right picture or none.
+- Every row of films that goes sideways is handled by `rails()` in `app.js`: a finger swipes it, and with a mouse there are arrows at the ends and the row can be dragged. Call it after making a new row, and add the row to `RAILS`.
+- The page asks `/api/status` and `/api/me` while it is still loading (the small script in the head of `page.html`). An answer that takes over 12 seconds counts as lost, and the page asks again.

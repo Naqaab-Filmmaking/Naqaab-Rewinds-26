@@ -9,8 +9,12 @@ const rolls = (el, to) => { if (!el || el.textContent === String(to)) return; co
 const keep = {get: k => { try { return JSON.parse(localStorage[k] ?? 'null'); } catch { return null; } }, set: (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch { } }};
 let hush; function toast(text, label, act) { const t = $('toast'); clearTimeout(hush); t.textContent = text; if (label) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { t.classList.remove('on'); act(); }; t.append(b); } t.classList.add('on'); hush = setTimeout(() => t.classList.remove('on'), label ? 5200 : 3800); }
 
-async function api(name, form, more) {
-  let res; try { res = await fetch('/api/' + name, form ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(form), ...more} : more); } catch { throw Object.assign(new Error('You seem to be offline. Check your connection and try again.'), {status: 0}); }
+const rest = ms => new Promise(r => setTimeout(r, ms)), late = ms => rest(ms).then(() => { throw new Error('late'); });
+let acts = 0;   // Counts what was sent and answered. mine1() uses it to spot an answer that is already out of date.
+async function api(name, form, more) { if (!form) return ask1(name, form, more); acts++; try { return await ask1(name, form, more); } finally { acts++; } }
+async function ask1(name, form, more) {
+  const first = !form && !more && window.early?.[name]; if (first) delete window.early[name];
+  let res; try { const asked = first || fetch('/api/' + name, form ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(form), ...more} : more); res = await (form ? asked : Promise.race([asked, late(12000)])); } catch { throw Object.assign(new Error('You seem to be offline. Check your connection and try again.'), {status: 0}); }
   const body = await res.json().catch(() => null); if (res.ok && body) return body;
   if (res.status === 401 && V.me) { V.me = null; dress(); }
   throw Object.assign(new Error(body?.error || 'Something went wrong. Please try again.'), {status: res.status});
@@ -30,17 +34,17 @@ const uni = s => `<span class="uni" title="${esc(s)}">${esc(shortCollege(s))}</s
 const stars = i => { const n = V.ratings.get(slug(i)) || 0; return `<div class="rate" data-f="${slug(i)}" role="group" aria-label="Your rating for ${esc(T[i])}">${[1, 2, 3, 4, 5].map(k => `<button type="button" aria-label="${k} star${k > 1 ? 's' : ''}" aria-pressed="${n > k - 1}"><i class="st" style="--f:${full(n, k)}%"></i></button>`).join('')}</div>`; };
 const full = (n, k) => Math.max(0, Math.min(1, n - k + 1)) * 100, shows = n => `<span class="shows" role="img" aria-label="${n} out of 5 stars">${[1, 2, 3, 4, 5].map(k => `<i class="st" style="--f:${full(n, k)}%"></i>`).join('')}</span>`;
 function paint(g) { const n = V.ratings.get(g.dataset.f) || 0; g.querySelectorAll('button').forEach((b, k) => { b.setAttribute('aria-pressed', n > k); b.firstChild.style.setProperty('--f', full(n, k + 1) + '%'); }); }
-const due = new Map; let sending = false, timer, tries = 0;
+const due = new Map; let flying = new Map, sending = false, timer, tries = 0;
 const send = ms => { clearTimeout(timer); timer = setTimeout(flush, ms); };
 // Stars show at once and are sent together a moment later. If the line is down they wait here and are sent again.
 async function flush(more) {
-  if (sending || !due.size || !V.me) return; sending = true; const batch = [...due].slice(0, 300); for (const [s] of batch) due.delete(s);
+  if (sending || !due.size || !V.me) return; sending = true; const batch = [...due].slice(0, 300); flying = new Map(batch); for (const [s] of batch) due.delete(s);
   try { await api('ratings', {ratings: Object.fromEntries(batch)}, more); tries = 0; }
   catch (e) {
     if (!e.status || e.status === 429 || e.status > 499) { for (const [s, n] of batch) if (!due.has(s)) due.set(s, n); if (!tries++) toast('Your stars are not saved yet. Trying again.'); send(Math.min(30000, 1500 * 2 ** tries)); }
     else { toast(e.message); if (e.status === 401) { V.wish = new Map(batch); visit('join'); } else await load().then(refresh, () => {}); }
   }
-  sending = false; if (due.size && !tries) send(300);
+  flying = new Map; sending = false; if (due.size && !tries) send(300); if (document.hidden) remember();
 }
 addEventListener('online', () => { tries = 0; send(100); }); document.addEventListener('visibilitychange', () => { if (document.hidden) flush({keepalive: true}); });
 function rate(s, n) { n ? V.ratings.set(s, n) : V.ratings.delete(s); due.set(s, n); send(600); counts(); }
@@ -111,7 +115,8 @@ function moment(n, m) {
 let skipped = new Set(keep.get('rewind-unseen') || []); const DK = {now: -1, line: [], past: [], rated: false, back: false, run: null};
 const wideArt = (i, big) => IMDB[i] ? `https://images.metahub.space/background/${big ? 'medium' : 'small'}/tt${IMDB[i]}/img` : '', roomy = () => { const c = navigator.connection; return !c?.saveData && !(c?.downlink < 2); };
 // The light still shows first and the sharp one fades in over it. A film without a still shows its poster.
-const stillOf = i => `<span class="still" data-i="${i}" style="${tint(i)}"><img alt="" decoding="async" src="${esc(wideArt(i) || art(i, true))}"></span>`;
+// For the best-known films the light one is our own copy, see OWN in app.js.
+const stillOf = i => `<span class="still" data-i="${i}" style="${tint(i)}"><img alt="" decoding="async" src="${esc(OWN.has(i) ? ownArt(i) : wideArt(i) || art(i, true))}"></span>`;
 function sharpStill(box) { const i = +box?.dataset.i; if (!box || box.sharp || !IMDB[i] || !roomy()) return; box.sharp = true; const m = new Image; m.alt = ''; m.decoding = 'async'; m.src = wideArt(i, true); m.decode().then(() => { if (!box.isConnected || box.classList.contains('poor')) return; m.className = 'in'; box.append(m); play(m, [{opacity: 0}, {opacity: 1}], {duration: 500, easing: 'linear'}); }, () => {}); }
 document.addEventListener('error', e => { const m = e.target, b = m.parentNode; if (m.tagName !== 'IMG') return; if (b?.classList?.contains('pic')) { e.stopImmediatePropagation(); return m.remove(); } if (!b?.classList?.contains('still') || b.classList.contains('poor')) return; e.stopImmediatePropagation(); b.classList.add('poor'); const i = +b.dataset.i; IMG[i] ? m.src = art(i, true) : m.remove(); }, true);
 const mode = () => keep.get('rewind-view') || (V.me ? 'swipe' : 'all'), swiping = () => !wide.matches && votes() && !S.go && mode() === 'swipe' && !S.q && !S.lang && !ONLY.some(k => S[k]) && S.sort === 'known';
@@ -182,7 +187,7 @@ function cards(first, back) {
 const askStars = () => { const g = front()?.querySelectorAll('.rate .st'); g?.forEach((x, k) => play(x, [{transform: 'none'}, {transform: 'scale(1.35) translate3d(0,-6px,0)', offset: .4}, {transform: 'none'}], {duration: 520, delay: k * 60, easing: BACK})); };
 $('lead').addEventListener('click', e => {
   const m = e.target.closest('[data-mode]'), j = e.target.closest('[data-jump]'), t = e.target.closest('.mytop a'); if (t) { e.preventDefault(); return show(where.get(t.hash.slice(6)), true, t.querySelector('.poster')); }
-  if (m) { if (m.getAttribute('aria-pressed') === 'true') return; keep.set('rewind-view', m.dataset.mode); if (m.dataset.mode === 'swipe') S = {...START}; yAt[''] = 0; moving.clear(); $('lead').dataset.done = ''; place(true); return; }
+  if (m) { if (m.getAttribute('aria-pressed') === 'true') return; keep.set('rewind-view', m.dataset.mode); if (m.dataset.mode === 'swipe') S = {...START}; yAt[''] = 0; scrollTo(0, 0); moving.clear(); $('lead').dataset.done = ''; place(true); return; }
   if (!e.target.closest('#deck')) return; const i = DK.now;
   if (e.target.closest('[data-undo]')) undo(); else if (e.target.closest('[data-skip]')) moveOn(); else if (e.target.closest('[data-next]')) moveOn(); else if (e.target.closest('[data-review]')) { if (V.me) write(i); }
   else if (j) { const x = +j.dataset.jump; DK.line = DK.line.filter(y => y !== x); DK.line.unshift(DK.now); DK.run?.cancel(); const yes = DK.rated; if (yes) { DK.line.shift(); DK.line.unshift(x); return moveOn(); } DK.now = x; leave(false, 0, i); fillLine(); deal(); }
@@ -217,7 +222,7 @@ function lead() {
     deal(true); if (!sw) drawRows();
   } else if (V.stage === 'before') box.innerHTML = hero(say('The rewind starts soon', 'Until then, look through the films and see what you missed.'), where.get('the-odyssey') ?? 0);
   else if (V.stage === 'closed') { const top = V.picks.filter(p => p.award === 'top').sort((a, b) => a.place - b.place).map(p => where.get(p.film)).filter(i => i >= 0); box.innerHTML = hero(say("That's a wrap", 'Voting has closed. Thank you for rating with us.', `<div class="soon"><b>Results are coming soon</b><span>On the Naqaab website.</span></div>`) + (top.length ? `<section class="mytop"><h2>Your top three</h2><ul>${top.map(i => `<li><a class="card" href="#film=${slug(i)}">${frame(i, `<img class="in" alt="${esc(T[i])}" src="${esc(art(i))}">`)}</a></li>`).join('')}</ul></section>` : ''), top[0] ?? 0); }
-  else box.innerHTML = '<div class="wrap"><h1>Every film of 2026</h1></div>';
+  else box.innerHTML = hero(say('Every film of 2026', "Voting can't be reached right now. We keep trying, so look through the films meanwhile."), where.get('the-odyssey') ?? 0);
   sharpStill(box.querySelector('.hero:not(#deck) .still'));
 }
 wide.addEventListener('change', () => { if (V.stage === 'offline') return; $('lead').dataset.done = ''; if (!S.go) place(true); });
@@ -227,13 +232,14 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-do]'
 let rowNo = 0; const PIECE = 14;
 const sug = i => `<li data-i="${i}"><a class="card" href="#film=${slug(i)}" title="${esc(T[i])}">${frame(i, `<img alt="" loading="lazy" decoding="async" src="${esc(art(i, wide.matches && roomy() ? 1 : 0))}">`)}<span class="name">${esc(T[i])}</span><span class="when">${esc(kind(i))}</span></a>${stars(i)}<button type="button" class="nope" aria-label="Not seen: ${esc(T[i])}" title="Not seen">${icon('x')}</button></li>`;
 function addRow(r) {
-  const k = ++rowNo; $('rows').insertAdjacentHTML('beforeend', `<section class="row"><h2 class="wrap"><span class="rh">${r.from >= 0 ? `<span class="mini">${frame(r.from, `<img class="in" alt="" src="${esc(art(r.from))}">`)}</span>` : ''}<span id="row${k}">${esc(r.head)}</span></span><span class="seg arrows"><button type="button" data-by="-1" aria-label="Back">${icon('left')}</button><button type="button" data-by="1" aria-label="More">${icon('right')}</button></span></h2><ul class="wrap" aria-labelledby="row${k}"></ul></section>`);
-  const s = $('rows').lastElementChild; s.r = r; s.at = 0; more(s); return s;
+  const k = ++rowNo; $('rows').insertAdjacentHTML('beforeend', `<section class="row"><h2 class="wrap"><span class="rh">${r.from >= 0 ? `<span class="mini">${frame(r.from, `<img class="in" alt="" src="${esc(art(r.from))}">`)}</span>` : ''}<span id="row${k}">${esc(r.head)}</span></span></h2><ul class="wrap" aria-labelledby="row${k}"></ul></section>`);
+  const s = $('rows').lastElementChild; s.r = r; s.at = 0; more(s); rails(s); return s;
 }
 // A row goes on for as long as somebody scrolls it.
 function more(s) { const ul = s.querySelector('ul'), here = new Set([...ul.children].map(li => li.i)), a = []; while (a.length < PIECE && s.at < s.r.films.length) { const i = s.r.films[s.at++]; if (!here.has(i) && open1(i)) a.push(i); } ul.insertAdjacentHTML('beforeend', a.map(i => sug(i)).join('')); for (const li of ul.children) li.i = +li.dataset.i; }
 $('rows').addEventListener('scroll', e => { const ul = e.target; if (ul.tagName === 'UL' && ul.scrollLeft + ul.clientWidth * 2 > ul.scrollWidth) more(ul.parentNode); }, {capture: true, passive: true});
-function drawRows() { $('rows').innerHTML = ''; guess.rows([DK.now, ...DK.line.slice(0, 4)]).forEach(addRow); }
+let oldRows = [];   // The rows of the last visit stand in until the new ones are worked out.
+function drawRows() { $('rows').innerHTML = ''; const a = guess.rows([DK.now, ...DK.line.slice(0, 4)]); (a.length ? a : oldRows).forEach(addRow); }
 // After new answers, only what is out of sight changes: the end of the rows on the screen, and the rows below it.
 function freshRows() {
   if (S.go || swiping() || $('rows').hidden || moving.size) return; const all = [...$('rows').children]; if (!all.length) { drawRows(); return after(); } const next = guess.rows([DK.now, ...DK.line.slice(0, 4)]), stay = all.filter(s => s.getBoundingClientRect().top < innerHeight);
@@ -250,7 +256,6 @@ function leaveRows(gone, no) {
   }
 }
 $('rows').addEventListener('click', e => {
-  const by = e.target.closest('[data-by]'); if (by) { const ul = by.closest('.row').querySelector('ul'); return ul.scrollBy({left: by.dataset.by * ul.clientWidth * .8, behavior: still.matches ? 'auto' : 'smooth'}); }
   const li = e.target.closest('li'); if (!li) return;
   if (e.target.closest('.nope')) { const i = li.i, ul = li.parentNode, next = li.nextElementSibling; unseen(i); guess.told(i, false); leaveRows([i], true); learn(900); return toast('Marked as not seen', 'Undo', () => { seenAgain(i); guess.back(); learn(900); if (!ul.isConnected) return; ul.insertAdjacentHTML('afterbegin', sug(i)); const x = ul.firstElementChild; x.i = i; if (next?.parentNode === ul) ul.insertBefore(x, next); play(x, [{opacity: 0, transform: 'scale(.9)'}, {opacity: 1, transform: 'none'}]); }); }
   const a = e.target.closest('a'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); show(li.i, true, a.querySelector('.poster')); }
@@ -263,7 +268,7 @@ const outOf = (n, a) => a.includes(pulled.get(n)) ? pulled.get(n) : a[0];
 const book = (i, on, big) => `<li data-i="${i}"${on ? ' class="front"' : ''} style="${tint(i)}"><a href="#film=${slug(i)}" title="${esc(T[i])}" aria-label="${esc(T[i])}">${frame(i, `<img alt="" loading="lazy" decoding="async" src="${esc(art(i, big && wide.matches ? 1 : 0))}">`)}<span class="spine" aria-hidden="true"><b>${esc(T[i])}</b>${V.reviews[slug(i)] ? icon('check') : ''}</span></a></li>`;
 const label1 = i => { const has = V.reviews[slug(i)]; return `<a class="name" href="#film=${slug(i)}">${esc(T[i])}</a>${votes() ? `${stars(i)}<button type="button" class="go" data-pen>${has ? 'Edit review' : 'Write a review'}</button>` : has ? '<span class="soft">Reviewed</span>' : ''}`; };
 const shelfHtml = () => shelves().map(([n, a], k) => { const on = outOf(n, a); return `<section class="shelf1${k ? '' : ' best'}" data-n="${n}"><h2 class="wrap">${shows(n)}<span>${says(n)}</span><small>${a.length}</small></h2><ul class="wrap">${a.map(i => book(i, i === on, !k)).join('')}</ul><div class="plank"></div><div class="wrap tag1" data-i="${on}">${label1(on)}</div></section>`; }).join('');
-const named1 = () => screen.querySelectorAll('.shelf1 li,.again li').forEach(li => { li.i = +li.dataset.i; });
+const named1 = () => { screen.querySelectorAll('.shelf1 li,.again li').forEach(li => { li.i = +li.dataset.i; }); rails(screen); };
 function pull1(li) {
   const s = li.closest('.shelf1'), ul = li.parentNode, tag = s.querySelector('.tag1'); pulled.set(+s.dataset.n, li.i); s.querySelector('li.front')?.classList.remove('front'); li.classList.add('front'); tag.dataset.i = li.i; tag.innerHTML = label1(li.i); rise(tag.children, 60, 50, 12);
   setTimeout(() => { const r = li.getBoundingClientRect(), u = ul.getBoundingClientRect(), by = r.left < u.left + 20 ? r.left - u.left - 20 : r.right > u.right - 20 ? r.right - u.right + 20 : 0; if (by) ul.scrollBy({left: by, behavior: still.matches ? 'auto' : 'smooth'}); }, still.matches ? 0 : 420);
@@ -293,30 +298,38 @@ const MINE = {
 };
 
 /* ---------- moving between screens ---------- */
-const screen = $('screen'), yAt = {}; let placed = null;
+const screen = $('screen'), yAt = {}; let placed = null, yHeld = null;   // yHeld: how far down the page was before it was refreshed.
 function visit(go) { if (film.open) { openFilm = -1; openWho = ''; pushed = 0; S.film = S.who = ''; film.close(); } if (panel.open) panel.close(); if (S.go === go) return place(); yAt[S.go] = scrollY; S.go = go; try { history.pushState(null, '', hash(S) || location.pathname + location.search); } catch { } place(); }
 document.addEventListener('click', e => { const a = e.target.closest('a[href^="#go="],a[data-tab],.mark'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); const go = a.dataset.tab ?? new URLSearchParams(a.hash.slice(1)).get('go') ?? ''; if (go === S.go && !go) scrollTo({top: 0, behavior: still.matches ? 'auto' : 'smooth'}); visit(go); });
 // Shows the screen that the address names, or the one that has to come before it.
 function place(fresh) {
   let go = SCREENS[S.go] ? S.go : ''; if (V.stage === 'offline' || go === 'join' && (V.me || !votes())) go = ''; else if (go && go !== 'join' && !V.me) { if (votes()) { V.next = go; go = 'join'; } else go = ''; }
   if (go !== S.go) { S.go = go; try { history.replaceState(history.state, '', hash(S) || location.pathname + location.search); } catch { } }
-  document.body.dataset.at = go; $('tabs').hidden = !V.me || go === 'join' || go === 'guide'; lamps(); if (go === placed && !fresh) return; const back = placed !== null && !fresh; placed = go; if (go && V.me && guess.stale()) guess.work().then(() => { $('lead').dataset.done = ''; });   // What was rated meanwhile counts when the films come back.
+  document.body.dataset.at = go; $('tabs').hidden = !V.me || go === 'join' || go === 'guide'; lamps(); if (go === placed && !fresh) return; const back = placed !== null && !fresh, y0 = yHeld?.go === go ? yHeld.y : placed === go ? scrollY : null; yHeld = null; placed = go; if (go && V.me && guess.stale()) guess.work().then(() => { $('lead').dataset.done = ''; });   // What was rated meanwhile counts when the films come back.
   $('films').hidden = !!go; screen.hidden = !go; $('az').hidden = true;
-  if (go) { screen.className = (['guide', 'join', 'mine'].includes(go) ? '' : 'wrap ') + (go === 'mine' ? 'my' : go); screen.innerHTML = SCREENS[go].html(); SCREENS[go].wire?.(); scrollTo(0, back && go !== 'join' && go !== 'guide' ? yAt[go] || 0 : 0); rise(screen.querySelectorAll('.up'), 40); }
-  else { if (!$('lead').dataset.done || fresh) { lead(); $('lead').dataset.done = 1; } draw(); scrollTo(0, yAt[''] || 0); render(true); fetchPosters(); if (back) { play($('lead'), [{opacity: 0}, {opacity: 1}], {duration: 520}); play($('dock'), [{opacity: 0}, {opacity: 1}], {duration: 420}); play($('body'), [{opacity: 0, transform: 'translate3d(0,20px,0)'}, {opacity: 1, transform: 'none'}], {duration: 620, delay: 80}); } }
+  if (go) { screen.className = (['guide', 'join', 'mine'].includes(go) ? '' : 'wrap ') + (go === 'mine' ? 'my' : go); screen.innerHTML = SCREENS[go].html(); SCREENS[go].wire?.(); scrollTo(0, go === 'join' || go === 'guide' ? 0 : y0 ?? (back ? yAt[go] || 0 : 0)); rise(screen.querySelectorAll('.up'), 40); }
+  else { if (!$('lead').dataset.done || fresh) { lead(); $('lead').dataset.done = 1; } draw(); scrollTo(0, y0 ?? (yAt[''] || 0)); render(true); fetchPosters(); if (back) { play($('lead'), [{opacity: 0}, {opacity: 1}], {duration: 520}); play($('dock'), [{opacity: 0}, {opacity: 1}], {duration: 420}); play($('body'), [{opacity: 0, transform: 'translate3d(0,20px,0)'}, {opacity: 1, transform: 'none'}], {duration: 620, delay: 80}); } }
 }
 function lamps() { const t = $('tabs'), a = [...t.querySelectorAll('a')], k = a.findIndex(x => x.dataset.tab === S.go); a.forEach((x, j) => j === k ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')); t.style.setProperty('--at', Math.max(0, k)); t.classList.toggle('none', k < 0); }
 // After signing in or out, or when voting opens or closes, everything on the page is drawn again.
 function dress() { made.clear(); list.replaceChildren(); from = to = -1; document.body.classList.toggle('starry', votes()); $('head').querySelector('.go')?.remove(); if (votes() && !V.me) $('head').insertAdjacentHTML('beforeend', '<a class="go" href="#go=join">Sign in</a>'); $('lead').dataset.done = ''; $('head').querySelector('.count')?.remove(); if (V.me && V.stage !== 'offline') $('head').insertAdjacentHTML('beforeend', countOf('hc')); place(true); if (openFilm >= 0) { film.querySelector('.minebox').innerHTML = mineBox(openFilm); talk(openFilm); } }   // A film may be open already, from a link.
 const refresh = () => { document.querySelectorAll('.rate').forEach(paint); counts(); };
-async function load() {
-  const r = await api('me'); V.me = r.person; if (!r.person) return; V.ratings = new Map(Object.entries(r.ratings)); for (const [s, n] of due) n ? V.ratings.set(s, n) : V.ratings.delete(s);
-  V.picks = r.picks; V.reviews = r.reviews; V.ids = r.review_ids || {}; V.liked = new Set(r.liked || []); await guess.work();
+const NOBODY = () => ({me: null, ratings: new Map, picks: [], reviews: {}, ids: {}, liked: new Set});
+// Takes over what the server, or this device, knows about them. Stars that are still on their way count.
+function take(r) {
+  const same = r?.person && V.me?.name === r.person.name && V.me?.college === r.person.college; if (V.me && !same) { due.clear(); Object.assign(DK, {now: -1, line: [], past: [], rated: false}); oldRows = []; } if (!r?.person) return Object.assign(V, NOBODY());
+  V.me = r.person; V.ratings = new Map(Object.entries(r.ratings)); for (const [s, n] of [...flying, ...due]) n ? V.ratings.set(s, n) : V.ratings.delete(s);
+  V.picks = r.picks; V.reviews = r.reviews; V.ids = r.review_ids || {}; V.liked = new Set(r.liked || []);
 }
+const asNow = () => { const s = o => Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1); return JSON.stringify([V.me && s(V.me), s(Object.fromEntries(V.ratings)), V.picks.map(p => `${p.award} ${p.place} ${p.film} ${p.name || ''}`).sort(), s(V.reviews), [...V.liked].sort()]); };
+// Asks the server who is here. Says whether that is any different from what the page shows.
+async function mine1() { for (let k = 0; ; k++) { const a = acts, r = await api('me'); if (a !== acts && k < 3) continue; const was = asNow(); take(r); return was !== asNow(); } }
+async function think() { if (!V.me) return Promise.race([guess.work(), rest(1500)]); const w = guess.work().then(() => true); if (!await Promise.race([w, rest(3000)])) w.then(() => { if (V.me) dress(); }); }   // On a slow line the screens come first and the suggestions join them.
+async function load() { await mine1(); if (V.me) await think(); }
 
 /* ---------- the screens ---------- */
 let lit; film.addEventListener('close', () => { if (S.go === 'wrap') { lit?.light(); mile(); } });
-const field = (id, label, input, hint = '') => `<div class="field up"><label for="${id}">${label}</label>${input}<small id="${id}-e" role="alert">${hint}</small></div>`;
+const field = (id, label, input, hint = '') => `<div class="field up"><label for="${id}">${label}</label><span class="slot1">${input}<i class="okay" aria-hidden="true">${icon('check')}</i></span><small id="${id}-e" role="alert">${hint}</small></div>`;
 // The badge of the club: gold with the position for the board, light for Mancomm, dark for Workcomm.
 const badge = (member, post) => { if (!member) return ''; const p = (post || '').replace(/^(work|man)com$/i, '$1comm'), kind = !p ? '' : /^workcomm$/i.test(p) ? 'work' : /^mancomm$/i.test(p) ? 'man' : 'board'; return `<span class="member ${kind}"><img src="assets/logo.webp" alt="" width="13" height="17"><span>${p ? `Naqaab <b>${esc(p)}</b>` : 'Naqaab member'}</span></span>`; };
 const wordMark = '<svg class="club" aria-hidden="true"><use href="#m-club"/></svg><svg class="title" aria-hidden="true"><use href="#m-title"/></svg>';
@@ -332,16 +345,14 @@ async function shutter(box, src) {
   const sheet = box.lastElementChild, all = [...sheet.children].map((s, k) => { const o = {duration: 1150, delay: k * 62, easing: 'cubic-bezier(.76,0,.18,1)', fill: 'backwards'}, y = k % 2 ? 101 : -101; s.firstChild.animate([{transform: `translate3d(0,${-y}%,0)`}, {transform: 'none'}], o); return s.animate([{transform: `translate3d(0,${y}%,0)`}, {transform: 'none'}], o).finished; });
   await Promise.all(all).catch(() => {}); if (box.isConnected) { sheet.innerHTML = `<img src="${src}" alt="">`; old.forEach(x => x.remove()); }
 }
-const spell1 = s => s.split(' ').map(w => `<span>${w}</span>`).join(' '), speak = (el, s, wait = 0) => { el.innerHTML = spell1(s); [...el.children].forEach((w, k) => play(w, [{opacity: 0, transform: 'translate3d(0,.6em,0)'}, {opacity: 1, transform: 'none'}], {duration: 760, delay: wait + k * 70})); };
 // Runs through the five steps: a line fills up, then the next one comes. Pointing at it or tapping holds it. "alive" ends it when the screen is left.
 function steps(bars, ms, go) {
   let at = -1, run; const to = (n, stay) => { run?.cancel(); at = (n + bars.length) % bars.length; bars.forEach((b, k) => { b.classList.toggle('full', k < at); b.classList.toggle('now', k === at); }); go(at); if (still.matches || stay) { bars[at].classList.add('full'); return; }
     run = bars[at].firstChild.animate([{transform: 'scaleX(0)'}, {transform: 'none'}], {duration: ms, fill: 'both'}); run.onfinish = () => { if (bars[0].isConnected) to(at + 1); }; };
   return {to, next: d => to(at + d, true), hold: on => { if (run?.playState !== 'finished') on ? run?.pause() : run?.playState === 'paused' && run.play(); }};
 }
-const bars = '<span><i></i></span>'.repeat(5);
 const MAIL = /^[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._-]{1,40})?@(?:gmail|googlemail)\.com$/, LEARN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*@learner\.manipal\.edu$/;
-const PRIVATE1 = 'Your email keeps one vote per person and is never shown. Your Theatre Twin will see your name and college. You can turn that off later.', PRIVATE2 = 'Your email keeps one vote per person and is never shown. Naqaab may email MIT students about recruitments. Your Theatre Twin will see your name and college. You can turn that off later.';
+const PRIVATE1 = 'Use the same email on every device. It is never shown. Your Theatre Twin will see your name and college. You can turn that off later.', PRIVATE2 = 'Use the same email on every device. It is never shown. Naqaab may email MIT students about recruitments. Your Theatre Twin will see your name and college. You can turn that off later.';
 // What the guide shows for each step, on top of the picture: a small piece of the site that plays itself.
 const avatar = (name, id, c = '') => `<span class="face ava ${c}" style="${shade(name)}">${face(name)}${id ? `<img alt="" src="/api/face?id=${id}">` : ''}</span>`;
 
@@ -358,35 +369,81 @@ const DEMO = [
   [() => `<span class="pair2"><span>${avatar(V.me.name, V.me.face)}</span><span><span class="face ava who2"><img class="in" src="assets/logo.webp" alt=""></span></span></span>`,
     d => d.querySelectorAll('.pair2>span').forEach((e, k) => play(e, [{opacity: 0, transform: `translate3d(${k ? 130 : -130}%,0,0) rotate(${k ? 14 : -14}deg)`}, {opacity: 1, transform: 'none'}], {duration: 1700, delay: 600}))]
 ];
+/* ---------- the sign-in: a wall of this year's films, and in front of it a poster with the visitor as the star ---------- */
+const metal = document.createElement('canvas').getContext('2d');
+// Sets a name in lines that are each as wide as the poster. The sizes are parts of the poster's width, so it fits on every screen.
+function playbill(el) {
+  const b = el.querySelector('b'), at = el.querySelector('p span'), WIDE = 84, TALL = 97, MOST = 58; let was = null, place1 = null;
+  const set = (name, college) => {
+    if (college !== place1) { place1 = college; at.textContent = college || 'Your college'; if (college) play(at, [{opacity: 0, transform: 'translate3d(0,60%,0)'}, {opacity: 1, transform: 'none'}], {duration: 620}); }
+    const words = (name || 'You').toLocaleUpperCase().split(/\s+/), lines = []; for (const w of words) { const last = lines[lines.length - 1]; last && ([...last].length < 3 || [...w].length < 3 || lines.length > 2) ? lines[lines.length - 1] += ' ' + w : lines.push(w); }
+    const all = lines.join('\n'); if (all === was) return; let same = 0; if (was !== null) while (same < all.length && all[same] === was[same]) same++; const first = was === null, fresh = !first && (!name || !same); was = all;
+    metal.font = `100px ${getComputedStyle(b).fontFamily}`; const size = lines.map(l => Math.min(MOST, WIDE * 100 / Math.max(1, metal.measureText(l).width))), k = Math.min(1, TALL / size.reduce((a, x) => a + x, 0)); while (b.children.length > lines.length) b.lastChild.remove(); let n = 0;
+    lines.forEach((l, j) => { const row = b.children[j] || b.appendChild(document.createElement('span')); row.style.fontSize = `${(size[j] * k).toFixed(2)}cqw`; const from = n; n += l.length + 1; const latin = /^[\p{Script=Latin}\p{N}\p{P}\s]*$/u.test(l); row.className = latin ? '' : 'other'; row.innerHTML = (latin ? [...l.normalize('NFC')] : [l]).map(c => `<i>${c === ' ' ? '&nbsp;' : esc(c)}</i>`).join(''); let x = from, turn = 0; for (const i of row.children) { if (!first && x >= same || fresh) play(i, [{transform: 'translate3d(0,102%,0)'}, {transform: 'none'}], {duration: 620, delay: turn++ * 28}); x++; } });
+  };
+  document.fonts?.load('100px "Naqaab Anton"').then(() => { const x = was; if (x !== null && el.isConnected) { was = null; set(x === 'YOU' ? '' : x.replace(/\n/g, ' '), place1); } }, () => {}); return set;
+}
+// Posters in columns that drift up and down without end. They are our own copies (pipeline/wall.py), bigger than they are shown, so they are there at once and sharp.
+function foyer(box) {
+  const wall = box.querySelector('.wall1'), stand = box.querySelector('.stand'), dusk = box.querySelector('.dusk'); let pool = [], shape = '', entered = false;
+  const build = () => {
+    const w = wall.clientWidth, h = wall.clientHeight; if (!w || !pool.length) return; const cols = Math.max(4, Math.min(7, Math.round(w / 165))), one = w / cols, per = Math.min(9, Math.ceil(h / (one * 1.5)) + 1), now = cols + ' ' + per; if (now === shape) return; shape = now;
+    wall.innerHTML = Array.from({length: cols}, (_, c) => { const set = Array.from({length: per}, (_, k) => pool[(k * cols + c) % pool.length]).map(i => `<li><span class="poster" style="${tint(i)}"><img alt="" decoding="async" src="${ownArt(i, '-p')}"></span></li>`).join(''); return `<div><ul style="animation-duration:${Math.round(per * one * 1.5 / (11 + c * 7 % 5))}s">${set}${set}</ul></div>`; }).join('');
+    wall.querySelectorAll('img').forEach(m => m.complete && m.naturalWidth ? m.classList.add('in') : m.addEventListener('load', () => m.classList.add('in', 'soft'), {once: true}));
+  };
+  const ready = wallList().catch(() => []).then(on => { pool = on.filter(i => OWN.has(i)).slice(0, 42); if (!pool.length) pool = D.own.slice(0, 42); build(); }), o = new ResizeObserver(() => box.isConnected ? build() : o.disconnect()); o.observe(box);
+  // The poster turns a little towards the mouse, and the wall moves the other way.
+  let x = 0, y = 0, tx = 0, ty = 0, run = 0; const step = () => { x += (tx - x) * .09; y += (ty - y) * .09; stand.style.transform = `perspective(1100px) rotateY(${(x * 9).toFixed(2)}deg) rotateX(${(-y * 7).toFixed(2)}deg)`; wall.style.transform = `translate3d(${(-x * 14).toFixed(1)}px,${(-y * 14).toFixed(1)}px,0)`; run = box.isConnected && Math.abs(tx - x) + Math.abs(ty - y) > .002 ? requestAnimationFrame(step) : 0; };
+  if (mouse.matches && !still.matches) screen.querySelector('.form').parentNode.onpointermove = e => { if (!box.isConnected) return; const r = box.getBoundingClientRect(); tx = Math.max(-1, Math.min(1, (e.clientX - r.left) / r.width * 2 - 1)); ty = Math.max(-1, Math.min(1, (e.clientY - r.top) / r.height * 2 - 1)); run ||= requestAnimationFrame(step); };
+  return {
+    on: () => box.isConnected, light: k => { dusk.style.opacity = .66 - .46 * k; },
+    async enter() { if (entered) return; entered = true; play(stand.firstChild, [{opacity: 0, transform: 'translate3d(0,70px,0) scale(.9)'}, {opacity: 1, transform: 'none'}], {duration: 1200, delay: 420}); await ready; [...wall.children].forEach((c, k) => play(c, [{opacity: 0, transform: `translate3d(0,${k % 2 ? -22 : 22}%,0)`}, {opacity: 1, transform: 'none'}], {duration: 1500, delay: k * 80})); },
+    // Signed in: the poster comes forward and the lights go down.
+    async leave(form) { if (still.matches || !box.isConnected) return; const o = {duration: 620, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards'}; form.animate([{opacity: 1}, {opacity: 0}], {...o, duration: 300}); dusk.animate([{opacity: getComputedStyle(dusk).opacity}, {opacity: 1}], o); await stand.firstChild.animate([{transform: 'none', opacity: 1, offset: 0}, {opacity: 1, offset: .45}, {transform: 'scale(1.35)', opacity: 0, offset: 1}], o).finished.catch(() => {}); }
+  };
+}
 const SCREENS = {
   mine: MINE,
   join: {
-    html: () => `<div class="show" aria-hidden="true"><div class="slats"></div><div class="mark">${wordMark}</div><div class="shout"><p></p><div class="bars">${bars}</div></div></div><form class="form" novalidate autocomplete="on"><h1 class="up">Who is watching?</h1><p class="alert" role="alert" hidden></p>
-      ${field('name', 'Name', '<input id="name" name="name" autocomplete="name" maxlength="60" placeholder="Your full name">')}${field('email', 'Gmail or learner ID', '<input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="you@gmail.com">')}
+    html: () => `<div class="show foyer" aria-hidden="true"><div class="wall1"></div><i class="dusk"></i><div class="stand"><div class="bill1"><div class="club1">${wordMark}</div><div class="star1"><small>Starring</small><b></b></div><p><span></span><span>2026</span></p></div></div></div><form class="form" novalidate autocomplete="on"><h1 class="up">Who is watching?</h1><p class="soft up lede">Rate this year's films, pick your winners and get your own movie wrap.</p><p class="alert" role="alert" hidden></p>
+      ${field('name', 'Name', '<input id="name" name="name" autocomplete="name" maxlength="60" placeholder="Your full name">')}${field('email', 'Gmail or learner ID', '<input id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="you@gmail.com"><button type="button" class="suffix" hidden></button>')}
       ${field('college', 'College', `<button type="button" class="pick1" id="college" name="college" value="" aria-haspopup="dialog"><span>Choose your college</span>${icon('down')}</button><input type="hidden" name="otherCollege">`)}
-      <div class="more2" hidden><fieldset class="field"><legend>Year of study</legend><div class="chips">${V.status.years.map(y => `<button type="button" data-year="${esc(y)}" aria-pressed="false">${esc(y)}</button>`).join('')}</div><small id="year-e" role="alert"></small></fieldset>${field('branch', 'Branch', '<input id="branch" name="branch" maxlength="60" placeholder="Computer Science">')}</div>
-      <div class="field up"><button class="go main big">Continue</button></div><p class="soft up fine" id="fine">${PRIVATE1}</p><p class="up"><a class="link" href="#">Just look at the films</a></p></form>`,
+      <div class="more2" hidden><fieldset class="field"><legend>Year of study</legend><div class="chips" id="year">${V.status.years.map(y => `<button type="button" data-year="${esc(y)}" aria-pressed="false">${esc(y)}</button>`).join('')}</div><small id="year-e" role="alert"></small></fieldset>${field('branch', 'Branch', '<input id="branch" name="branch" maxlength="60" placeholder="Computer Science">')}</div>
+      <div class="field up"><button class="go main big">Continue</button></div><p class="soft up fine" id="fine">${PRIVATE1}</p><p class="up turns"><button type="button" class="link" id="again">I have been here before</button><a class="link" href="#">Just look at the films</a></p></form>`,
     wire() {
       const f = screen.querySelector('form'), bad = (id, text) => { const e = $(id + '-e'); e.textContent = text; $(id)?.toggleAttribute('data-bad', !!text); $(id)?.setAttribute('aria-describedby', id + '-e'); return !!text; }; let year = '';
-      const box = screen.querySelector('.slats'), line = screen.querySelector('.shout p'), run = steps([...screen.querySelectorAll('.bars span')], 4600, n => { const first = !box.children.length; shutter(box, scene(n)); speak(line, DOES[n], first ? 150 : 420); });
-      shutter(box, scene(0)); opening.revealed.then(() => { if (box.isConnected) { run.to(0); if (opening.kind !== 'none') rise(screen.querySelectorAll('.form>.up'), 250, 60); } });
-      for (const n of [1, 2, 3, 4]) setTimeout(() => { new Image().src = scene(n); }, 1500 * n);
+      const bill = playbill(screen.querySelector('.bill1')), wall = foyer(screen.querySelector('.foyer')), done = {}, first = [f.querySelector('h1').textContent, f.querySelector('.lede').textContent, $('fine').textContent]; let back = false; const chip = f.querySelector('.suffix'), v = k => f[k].value.trim();
+      // Every answer that is right gets a tick, and the films behind the poster get brighter with it.
+      const tell = () => {
+        const mail = v('email').toLowerCase(), mit = v('college') === V.status.mit, now = {name: v('name').length > 1, email: MAIL.test(mail) || LEARN.test(mail), college: !!v('college'), ...(mit && {year: !!year}), ...(mit && !back && {branch: v('branch').length > 1})}, all = Object.values(now); bill(v('name'), v('college') ? f.college.firstChild.textContent : '');
+        for (const k in now) if (k !== 'year' && !!done[k] !== now[k]) { done[k] = now[k]; const box = $(k).closest('.field'); box.classList.toggle('good', now[k]); if (now[k]) play(box.querySelector('.okay'), [{opacity: 0, transform: 'scale(.3)'}, {opacity: 1, transform: 'none'}], {duration: 420, easing: BACK}); }
+        wall.light(all.filter(Boolean).length / all.length); const [box, host = ''] = mail.split('@'), end = /(mit|mpl|mlr|blr)\w*\d/.test(box) || host && 'learner'.startsWith(host[0]) ? '@learner.manipal.edu' : '@gmail.com'; chip.hidden = box.length < 3 || now.email || !end.startsWith('@' + host); chip.textContent = end;
+      };
+      chip.addEventListener('click', () => { f.email.value = v('email').split('@')[0] + chip.textContent; bad('email', ''); tell(); f.college.focus({preventScroll: true}); });
+      opening.revealed.then(() => { if (!wall.on()) return; wall.enter(); if (opening.kind !== 'none') rise(screen.querySelectorAll('.form>.up'), 250, 60); }); tell();
+      // For someone who has an account: only what is needed to find it, and never a new one.
+      const turn = on => {
+        if (on === back) return; back = on; const mit = v('college') === V.status.mit; f.querySelector('h1').textContent = on ? 'Welcome back' : first[0]; f.querySelector('.lede').textContent = on ? 'Enter the same details as the first time.' : first[1];
+        $('fine').textContent = on ? 'Your ratings, picks and reviews come with you.' : mit ? PRIVATE2 : PRIVATE1; $('again').textContent = on ? 'I am new here' : 'I have been here before'; f.querySelector('.go.main').textContent = on ? 'Sign in' : 'Continue'; f.querySelector('.alert').hidden = true; for (const id of ['name', 'email', 'college', 'year', 'branch']) bad(id, '');
+        $('branch').closest('.field').hidden = on; rise([f.querySelector('h1'), f.querySelector('.lede')], 0, 60); tell();
+      };
+      $('again').addEventListener('click', () => { turn(!back); f.scrollIntoView({block: 'nearest', behavior: still.matches ? 'auto' : 'smooth'}); });
       const open = (el, on) => { if (el.hidden === !on) return; el.hidden = !on; if (on) rise(el.children, 0, 60); };
       f.college.addEventListener('click', () => pickCollege((c, name) => {
-        const b = f.college, mit = c === V.status.mit; b.value = c; f.otherCollege.value = c === 'other' ? name : ''; b.classList.add('set'); b.firstChild.textContent = name; bad('college', ''); open(f.querySelector('.more2'), mit); $('fine').textContent = mit ? PRIVATE2 : PRIVATE1;
+        const b = f.college, mit = c === V.status.mit; b.value = c; f.otherCollege.value = c === 'other' ? name : ''; b.classList.add('set'); b.firstChild.textContent = shortCollege(name); bad('college', ''); tell(); open(f.querySelector('.more2'), mit); if (!back) $('fine').textContent = mit ? PRIVATE2 : PRIVATE1;
       }));
-      f.querySelector('.chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; year = b.dataset.year; bad('year', ''); f.querySelectorAll('[data-year]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
-      f.addEventListener('input', e => { if (e.target.id) bad(e.target.id, ''); });
+      f.querySelector('.chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; year = b.dataset.year; bad('year', ''); tell(); f.querySelectorAll('[data-year]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+      f.addEventListener('input', e => { if (e.target.id) bad(e.target.id, ''); tell(); });
       f.addEventListener('submit', async e => {
-        e.preventDefault(); const v = k => f[k].value.trim(), mail = v('email').toLowerCase(), mit = v('college') === V.status.mit, box = f.querySelector('.alert'), go = f.querySelector('.go.main'); box.hidden = true;
-        const wrong = [bad('name', v('name').length < 2 ? 'Enter your name.' : ''), bad('email', MAIL.test(mail) || LEARN.test(mail) ? '' : /@/.test(mail) && !/@(gmail|learner)/.test(mail) ? 'Use your Gmail, or your learner ID ending in @learner.manipal.edu.' : 'Enter your Gmail (…@gmail.com) or your learner ID (…@learner.manipal.edu).'), bad('college', v('college') ? '' : 'Choose your college.'), bad('year', mit && !year ? 'Choose your year of study.' : ''), bad('branch', mit && v('branch').length < 2 ? 'Enter your branch.' : '')].includes(true);
-        if (wrong) { play(go, [{transform: 'none'}, {transform: 'translate3d(-7px,0,0)'}, {transform: 'translate3d(6px,0,0)'}, {transform: 'translate3d(-3px,0,0)'}, {transform: 'none'}], {duration: 360, easing: 'ease-out'}); return f.querySelector('[data-bad],.field:has(#year-e:not(:empty)) button')?.focus(); }
+        e.preventDefault(); const mail = v('email').toLowerCase(), mit = v('college') === V.status.mit, box = f.querySelector('.alert'), go = f.querySelector('.go.main'); box.hidden = true;
+        const wrong = [bad('name', v('name').length < 2 ? 'Enter your name.' : ''), bad('email', MAIL.test(mail) || LEARN.test(mail) ? '' : /@/.test(mail) && !/@(gmail|learner)/.test(mail) ? 'Use your Gmail, or your learner ID ending in @learner.manipal.edu.' : 'Enter your Gmail (…@gmail.com) or your learner ID (…@learner.manipal.edu).'), bad('college', v('college') ? '' : 'Choose your college.'), bad('year', mit && !year ? 'Choose your year of study.' : ''), bad('branch', mit && !back && v('branch').length < 2 ? 'Enter your branch.' : '')].includes(true);
+        if (wrong) { play(go, [{transform: 'none'}, {transform: 'translate3d(-7px,0,0)'}, {transform: 'translate3d(6px,0,0)'}, {transform: 'translate3d(-3px,0,0)'}, {transform: 'none'}], {duration: 360, easing: 'ease-out'}); return f.querySelector('[data-bad]:not(#year),.field:has(#year-e:not(:empty)) button')?.focus(); }
         go.disabled = true; go.textContent = 'One moment';
         try {
-          const {back} = await api('join', {name: v('name'), email: mail, college: v('college'), otherCollege: v('otherCollege'), year, branch: v('branch')}); await load();
+          const {back: known} = await api('join', {back, name: v('name'), email: mail, college: v('college'), otherCollege: v('otherCollege'), year, branch: v('branch')}); await load(); remember();
           if (V.wish) { for (const [s, n] of V.wish) { V.ratings.set(s, n); due.set(s, n); } V.wish = null; send(50); }
-          const next = V.next, seen = V.back; V.next = V.back = ''; S.go = back ? next === 'film' ? '' : next : 'guide'; try { history.replaceState(null, '', hash(S) || location.pathname); } catch { } dress(); if (back) { toast(`Welcome back, ${V.me.name.split(' ')[0]}`); if (seen) show(where.get(seen), true); }
-        } catch (x) { go.disabled = false; go.textContent = 'Continue'; box.textContent = x.message; box.hidden = false; play(box, [{opacity: 0, transform: 'translate3d(0,-8px,0)'}, {opacity: 1, transform: 'none'}], {duration: 380}); if (x.status === 409) for (const k of ['name', 'college']) $(k).toggleAttribute('data-bad', true); box.scrollIntoView({block: 'center', behavior: still.matches ? 'auto' : 'smooth'}); }
+          await wall.leave(f); const next = V.next, seen = V.back; V.next = V.back = ''; S.go = known ? next === 'film' ? '' : next : 'guide'; try { history.replaceState(null, '', hash(S) || location.pathname); } catch { } dress(); if (known) { const n = V.ratings.size; toast(`Welcome back, ${V.me.name.split(' ')[0]}.${n > 1 ? ` Your ${n} films are here.` : ''}`); if (seen) show(where.get(seen), true); }
+        } catch (x) { if (x.status === 409) turn(true); go.disabled = false; go.textContent = back ? 'Sign in' : 'Continue'; box.textContent = x.message; box.hidden = false; play(box, [{opacity: 0, transform: 'translate3d(0,-8px,0)'}, {opacity: 1, transform: 'none'}], {duration: 380}); if (x.status === 409) for (const k of ['name', 'college', 'year']) $(k).toggleAttribute('data-bad', true); if (x.status === 404) $('email').toggleAttribute('data-bad', true); box.scrollIntoView({block: 'center', behavior: still.matches ? 'auto' : 'smooth'}); }
       });
     }
   },
@@ -428,7 +485,7 @@ const SCREENS = {
   you: {
     html() {
       const m = V.me, n = Object.keys(V.reviews).length, line = (a, b, go) => `<li><button type="button" data-line="${go}"><span>${a}</span><span class="soft">${b}</span>${icon('right')}</button></li>`;
-      return `<div class="mine1"><div class="card1 up"><label class="mug">${avatar(m.name, m.face)}<input type="file" accept="image/*" class="sr"><i>${icon('camera')}</i><span class="sr">${m.face ? 'Change' : 'Add'} your picture</span></label><div><h1>${esc(m.name)}</h1><p class="tagsof">${badge(m.member, m.position)}${uni(m.college)}</p>${shortCollege(m.college) === m.college ? '' : `<p class="soft">${esc(m.college.replace(/ \([^()]+\)/, ''))}</p>`}${m.face ? '<button type="button" class="link soft" data-line="noface">Remove picture</button>' : ''}</div></div><ul class="lines up">${line('Films watched', V.ratings.size, 'mine')}${line('Awards', `${new Set(V.picks.map(p => p.award)).size} of ${V.status.awards.length}`, 'awards')}${line('Reviews', n, 'reviews')}${votes() ? line('Bring films from Letterboxd', '', 'letterboxd') : ''}${line('How it works', '', 'guide')}<li class="twin"><span id="tw">Let my Theatre Twin see my name</span><button type="button" class="switch" role="switch" aria-checked="${!!m.twin_ok}" aria-labelledby="tw"><i></i></button></li></ul>${m.member ? '<p class="up soft">As a Naqaab member, your awards count 1.5 times.</p>' : ''}<div class="line up"><button type="button" class="go" data-line="out">Sign out</button></div>${votes() ? '<p class="up"><button type="button" class="link danger" data-line="forget">Delete me and all my votes</button></p>' : ''}</div>`;
+      return `<div class="mine1"><div class="card1 up"><label class="mug">${avatar(m.name, m.face)}<input type="file" accept="image/*" class="sr"><i>${icon('camera')}</i><span class="sr">${m.face ? 'Change' : 'Add'} your picture</span></label><div><h1>${esc(m.name)}</h1><p class="tagsof">${badge(m.member, m.position)}${uni(m.college)}</p>${m.face ? '<button type="button" class="link soft" data-line="noface">Remove picture</button>' : ''}</div></div><ul class="lines up">${line('Films watched', V.ratings.size, 'mine')}${line('Awards', `${new Set(V.picks.map(p => p.award)).size} of ${V.status.awards.length}`, 'awards')}${line('Reviews', n, 'reviews')}${votes() ? line('Bring films from Letterboxd', '', 'letterboxd') : ''}${line('How it works', '', 'guide')}<li class="twin"><span id="tw">Let my Theatre Twin see my name</span><button type="button" class="switch" role="switch" aria-checked="${!!m.twin_ok}" aria-labelledby="tw"><i></i></button></li></ul>${m.member ? '<p class="up soft">As a Naqaab member, your awards count 1.5 times.</p>' : ''}<div class="line up"><button type="button" class="go" data-line="out">Sign out</button></div>${votes() ? '<p class="up"><button type="button" class="link danger" data-line="forget">Delete me and all my votes</button></p>' : ''}</div>`;
     },
     wire() {
       screen.querySelector('.mug input').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) crop(f); });
@@ -438,12 +495,12 @@ const SCREENS = {
   }
 };
 async function signOut() { await flush(); try { await api('signout', {}); } catch (e) { return toast(e.message); } leaveMe('Signed out'); }
-function leaveMe(words) { keep.set('rewind-drafts', {}); keep.set('rewind-miles', 0); Object.assign(V, {me: null, ratings: new Map, picks: [], reviews: {}, ids: {}, liked: new Set, wish: null, next: ''}); due.clear(); S = {...S, go: ''}; Object.assign(DK, {now: -1, line: [], past: [], rated: false}); moving.clear(); yAt[''] = 0; try { history.replaceState(null, '', location.pathname); } catch { } dress(); toast(words); }
+function leaveMe(words) { for (const k of ['rewind-drafts', 'rewind-miles', 'rewind-unseen', KEPT]) keep.set(k, null); skipped = new Set; oldRows = []; Object.assign(V, NOBODY(), {wish: null, next: ''}); due.clear(); S = {...S, go: ''}; Object.assign(DK, {now: -1, line: [], past: [], rated: false}); moving.clear(); yAt[''] = 0; try { history.replaceState(null, '', location.pathname); } catch { } dress(); toast(words); }
 
 /* ---------- small windows ---------- */
 function ask2(title, html, wire) { panel.innerHTML = `${CLOSE}<div class="panel"><h2 id="pt">${title}</h2>${html}</div>`; panel.scrollTop = 0; const was = panel.open; pop(); rise(panel.querySelector('.panel').children, was ? 0 : 60, 40, 14); wire?.(panel.querySelector('.panel')); }
 const busy = async (b, words, work) => { const t = b.innerHTML; b.disabled = true; b.textContent = words; try { return await work(); } catch (e) { toast(e.message); if (e.status === 401) { panel.close(); visit('join'); } } finally { b.disabled = false; b.innerHTML = t; } };
-const forget = () => ask2('Delete everything?', '<p>This deletes your name, your stars, your awards and your reviews. It can\'t be undone.</p><div class="acts"><button type="button" class="go" data-shut>Keep them</button><button type="button" class="go bad">Delete it all</button></div>', p => p.querySelector('.bad').addEventListener('click', e => busy(e.currentTarget, 'Deleting', async () => { due.clear(); await api('forget', {}); panel.close(); leaveMe('Everything of yours is deleted'); })));
+const forget = () => ask2('Delete everything?', '<p>Your name, stars, awards and reviews will be gone. This can\'t be undone.</p><div class="acts"><button type="button" class="go" data-shut>Keep them</button><button type="button" class="go bad">Delete it all</button></div>', p => p.querySelector('.bad').addEventListener('click', e => busy(e.currentTarget, 'Deleting', async () => { due.clear(); await api('forget', {}); panel.close(); leaveMe('Everything of yours is deleted'); })));
 const mini = i => `<span class="mini">${frame(i, `<img class="in" alt="" src="${esc(art(i))}">`)}</span>`;
 function myReviews() {
   const a = Object.keys(V.reviews).map(s => where.get(s)).filter(i => i >= 0);
@@ -470,7 +527,7 @@ async function crop(file) {
 // Old names and short forms of the cities, so "Bangalore" and "Trichy" find something too.
 const ALSO = {bengaluru: 'bangalore blr', mumbai: 'bombay', bombay: 'mumbai', chennai: 'madras', madras: 'chennai', kolkata: 'calcutta', mangaluru: 'mangalore', mangalore: 'mangaluru', mysuru: 'mysore', visakhapatnam: 'vizag', tiruchirappalli: 'trichy', thiruvananthapuram: 'trivandrum', prayagraj: 'allahabad', gurugram: 'gurgaon', hubballi: 'hubli', kochi: 'cochin', kattankulathur: 'ktr', tirupati: 'andhra'};
 function pickCollege(tap) {
-  const all = V.status.colleges.map(c => { const s = shortCollege(c.name), f = fold(`${s} ${c.name}`).replace(/[.,()-]/g, ' '); return {...c, s, f: ` ${f} ${f.split(' ').map(w => ALSO[w] || '').join(' ')}`, k: fold(s)}; }), row = c => `<li><button type="button" data-c="${esc(c.id)}"><span class="uni">${esc(c.s)}</span><span>${esc(c.name.replace(/ \([^()]+\)/, ''))}</span></button></li>`;
+  const all = V.status.colleges.map(c => { const s = shortCollege(c.name), f = fold(`${s} ${c.name}`).replace(/[.,()-]/g, ' '); return {...c, s, f: ` ${f} ${f.split(' ').map(w => ALSO[w] || '').join(' ')}`, k: fold(s)}; }), row = c => `<li><button type="button" data-c="${esc(c.id)}"><span class="uni">${esc(c.s)}</span><span>${esc(c.name.replace(/ \([^()]+\).*$/, ''))}</span></button></li>`;
   ask2('Your college', '<div class="find"><svg aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="cq">Search your college</label><input id="cq" type="search" maxlength="100" placeholder="Search, like VIT Chennai" autocomplete="off" spellcheck="false" enterkeyhint="search"></div><ul class="rowsof unis" aria-live="polite"></ul>', p => {
     const q = p.querySelector('input'), ul = p.querySelector('ul'), fillIn = () => {
       const t = q.value.trim().replace(/\s+/g, ' '), f = fold(t).replace(/[.,()-]/g, ' ').trim(), words = f.split(/\s+/); if (!f) { ul.innerHTML = all.map((c, k) => (k && all[k - 1].mahe && !c.mahe ? '<li class="gap">All over India</li>' : '') + row(c)).join(''); return; }
@@ -536,21 +593,38 @@ async function unzip(file) {
 }
 // This year's films in those lists: title and stars, or 0 stars for a film they only marked as watched.
 function logged(files) {
-  const all = new Map; let ok = false; for (const text of Object.values(files)) { const [h, ...rows] = readCsv(text.replace(/^\ufeff/, '')), [t, y, r] = ['Name', 'Year', 'Rating'].map(k => (h || []).indexOf(k)); if (t < 0 || y < 0) continue; ok = true; for (const x of rows) if (x[y] === '2026' && x[t]) { const n = +x[r] || 0; if (n || !all.has(x[t])) all.set(x[t], n); } }
-  if (!ok) throw new Error('Add the zip file from Letterboxd, or the ratings.csv in it.'); return [...all].map(([title, stars]) => ({title, year: 2026, stars})).slice(0, 1000);
+  const all = new Map, read = new Set; let ok = false, last = 0; for (const text of Object.values(files)) { const [h, ...rows] = readCsv(text.replace(/^\ufeff/, '')), [t, y, r] = ['Name', 'Year', 'Rating'].map(k => (h || []).indexOf(k)); if (t < 0 || y < 0) continue; ok = true; for (const x of rows) if (x[t]) { read.add(x[t] + x[y]); last = Math.max(last, +x[y] || 0); if (x[y] !== '2026') continue; const n = +x[r] || 0; if (n || !all.has(x[t])) all.set(x[t], n); } }
+  if (!ok) throw new Error('Add the zip file from Letterboxd, or the ratings.csv in it.'); return {films: [...all].map(([title, stars]) => ({title, year: 2026, stars})).slice(0, 1000), read: read.size, last};
 }
 function readCsv(s) { const R = []; let r = [''], q = false; for (let i = 0; i < s.length; i++) { const c = s[i]; if (q) { if (c !== '"') r[r.length - 1] += c; else if (s[i + 1] === '"') { r[r.length - 1] += '"'; i++; } else q = false; } else if (c === '"') q = true; else if (c === ',') r.push(''); else if (c === '\n') { R.push(r); r = ['']; } else if (c !== '\r') r[r.length - 1] += c; } if (r.length > 1) R.push(r); return R; }
+// Indian titles are written in many ways with English letters: Angam or Ankam, Thalaivar or Talaivar, Vaazha or Vazha. Two titles that sound the same get the same key.
+const plain1 = s => fold(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/(?<= )(ii|iii|iv)$|(?<= )(ii|iii|iv)(?= )/g, x => ({ii: 2, iii: 3, iv: 4})[x]), digits = s => (s.match(/\d+/g) || []).join(' ');
+const heard = s => plain1(s).replace(/^(the|a|an) /, '').replace(/ /g, '').replace(/zh/g, 'l').replace(/ch/g, 'c').replace(/sh/g, 's').replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/h/g, '').replace(/ee|y/g, 'i').replace(/oo/g, 'u').replace(/w/g, 'v').replace(/[gq]/g, 'k').replace(/d/g, 't').replace(/b/g, 'p').replace(/z/g, 's').replace(/(\D)\1+/gu, '$1');
+function apart(a, b, most) {   // How many letters have to change to get from one word to the other, or more than "most".
+  if (Math.abs(a.length - b.length) > most) return most + 1; let was = Array.from({length: b.length + 1}, (_, k) => k);
+  for (let i = 1; i <= a.length; i++) { const now = [i]; let low = i; for (let k = 1; k <= b.length; k++) { now[k] = Math.min(was[k] + 1, now[k - 1] + 1, was[k - 1] + (a[i - 1] !== b[k - 1])); low = Math.min(low, now[k]); } if (low > most) return most + 1; was = now; } return was[b.length];
+}
+// Looks for a film whose title is written differently here. book: [[film, title], …]. Gives [film, sure]: sure when it is the only one that sounds the same, otherwise the closest one, for the person to decide.
+function near(title, book) {
+  const a = plain1(title), key = heard(title), n = digits(a), same = new Map, the = s => /^(the|a|an) /.test(s), all = book.filter(x => digits(x[2] ??= plain1(x[1])) === n); if (key.length < 3) return null;
+  for (const x of all) if ((x[3] ??= heard(x[1])) === key) same.set(x[0], same.get(x[0]) || the(x[2]) === the(a)); if (same.size === 1) return [...same].map(([i, alike]) => [i, alike && key.length > 5])[0]; if (same.size) return null;
+  const most = Math.floor(a.length / 6); let best = null, far = most + 1, tie = false; for (const x of all) { const d = apart(a, x[2], Math.min(most, far)); if (d < far) { far = d; best = x[0]; tie = false; } else if (d === far && d <= most && x[0] !== best) tie = true; }
+  if (best !== null && !tie) return [best, false]; const longer = [...new Set(all.filter(x => a.length > 4 && (x[2].startsWith(a + ' ') || x[2].length > 4 && a.startsWith(x[2] + ' '))).map(x => x[0]))]; return longer.length === 1 ? [longer[0], false] : null;
+}
 const DO = {
-  letterboxd: () => ask2('Bring your films from Letterboxd', '<p>Letterboxd can give you a zip file with all your films. Add it here just as it is.</p><label class="go main file"><input type="file" accept=".zip,.csv,application/zip,application/x-zip-compressed,text/csv" class="sr"><span>Open the zip file</span></label><p class="soft">To get it, open letterboxd.com, then Settings, Data, Export your data.</p><div class="found" aria-live="polite"></div><form class="lb"><div><label for="lb">Or your Letterboxd username, for your latest films only</label><input id="lb" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" maxlength="16"></div><button class="go">Find</button></form><p class="soft">We never ask for your password.</p>', p => {
-    const box = p.querySelector('.found'), pick = p.querySelector('.file'), count = (n, w) => `${n} ${n === 1 ? w : w + 's'}`, offer = (films, sent) => {
-      const found = Object.entries(films).map(([s, n]) => [where.get(s), n]).filter(([i]) => i >= 0 && out(i)), got = new Set(found.map(([i]) => fold(T[i]))), twins = [], lost = [];
+  letterboxd: () => ask2('Letterboxd import', '<p>Add the zip file you exported from Letterboxd.</p><label class="go main file"><input type="file" accept=".zip,.csv,application/zip,application/x-zip-compressed,text/csv" class="sr"><span>Open the zip file</span></label><p class="soft">On letterboxd.com: Settings, Data, Export your data.</p><div class="found" aria-live="polite"></div><form class="lb"><div><label for="lb">Or your username</label><input id="lb" placeholder="Finds your latest films" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" maxlength="16"></div><button class="go">Find</button></form><p class="soft">We never ask for your password.</p>', p => {
+    const box = p.querySelector('.found'), pick = p.querySelector('.file'), count = (n, w) => `${n} ${n === 1 ? w : w + 's'}`, offer = (films, sent, file) => {
+      const found = Object.entries(films).map(([s, n]) => [where.get(s), n]).filter(([i]) => i >= 0 && out(i)), got = new Set(found.map(([i]) => fold(T[i]))), has = new Set(found.map(x => x[0])), twins = []; let lost = [], book = null;
       // Two films of the same name: both are shown, and the person ticks the one they saw.
-      for (const f of (sent || []).filter(f => !got.has(fold(f.title)))) { const same = order('known').filter(i => fold(T[i]) === fold(f.title) && out(i)).slice(0, 3); same.length ? twins.push(...same.map(i => [i, f.stars, 1])) : lost.push(f.title); }
+      sent &&= [...new Map(sent.map(f => [f.title, f])).values()]; for (const f of (sent || []).filter(f => !got.has(fold(f.title)))) { const same = order('known').filter(i => fold(T[i]) === fold(f.title) && out(i)).slice(0, 3); same.length ? twins.push(...same.map(i => [i, f.stars, 1])) : 0; if (same.length) continue;
+        book ||= order('known').filter(out).flatMap(i => O[i] && O[i] !== T[i] ? [[i, T[i]], [i, O[i]]] : [[i, T[i]]]); const [i, sure] = near(f.title, book) || []; if (i === undefined) lost.push(f.title); else if (!has.has(i)) { has.add(i); twins.push([i, f.stars, sure ? 2 : 1, f.title]); }
+      }
+      if (!file && lost.length > (sent || []).length - found.length) lost = [];   // The feed also names films by number, so a film under quite another title was found all the same.
       const a = [...found, ...twins].sort((x, y) => y[1] - x[1] || x[0] - y[0]), rated = a.filter(x => x[1]), loose = a.filter(([i, n]) => !n && !V.ratings.has(slug(i)));
-      box.innerHTML = `${a.length ? '' : `<p>${sent && !sent.length ? 'There are no films from this year in that file.' : 'No films from this year found there.'}</p>`}${rated.length ? `<h3>${count(new Set(rated.map(([i]) => fold(T[i]))).size, 'film')} from this year found</h3><ul class="rowsof tick">${rated.map(([i, n, twin]) => { const had = V.ratings.get(slug(i)); return `<li><button type="button" role="checkbox" aria-checked="${!had && !twin}" data-s="${slug(i)}" data-n="${n}">${mini(i)}<span><strong>${esc(T[i])}</strong>${shows(n)}${had ? `<small>You gave it ${had} here</small>` : twin ? '<small>More than one film has this name. Tick yours.</small>' : ''}</span><i class="box">${icon('check')}</i></button></li>`; }).join('')}</ul><button type="button" class="go main" data-add></button>` : ''}${loose.length ? `<h3>${count(loose.length, 'film')} you watched, without stars</h3><p class="soft">Tap the stars to add them.</p><ul class="rowsof loose">${loose.map(([i]) => `<li>${mini(i)}<span><strong>${esc(T[i])}</strong>${stars(i)}</span></li>`).join('')}</ul>` : ''}${lost.length ? `<p class="soft">We could not find ${esc(lost.slice(0, 8).join(', '))}${lost.length > 8 ? ` and ${lost.length - 8} more` : ''}.</p>` : ''}`; rise(box.querySelectorAll('li'), 0, 35, 12); label(); box.scrollIntoView({block: 'nearest', behavior: still.matches ? 'auto' : 'smooth'});
+      box.innerHTML = `${a.length ? '' : `<p>${file && !sent.length ? `<b>We read all ${num(file.read)} films in your file.</b> None of them is from 2026${file.last ? `, the newest is from ${file.last}` : ''}. Rewinds'26 is only about this year's films.` : 'No films from this year found there.'}</p><a class="go main" data-tab="" href="#">Rate this year's films</a>`}${rated.length ? `<h3>${count(new Set(rated.map(([i]) => fold(T[i]))).size, 'film')} from this year found</h3><ul class="rowsof tick">${rated.map(([i, n, twin, name]) => { const had = V.ratings.get(slug(i)); return `<li><button type="button" role="checkbox" aria-checked="${!had && twin !== 1}" data-s="${slug(i)}" data-n="${n}">${mini(i)}<span><strong>${esc(T[i])}</strong>${shows(n)}${had ? `<small>You gave it ${had} here</small>` : name ? `<small>${twin === 1 ? `Is it ${esc(name)}? Tick it.` : `${esc(name)} on Letterboxd`}</small>` : twin ? '<small>Same name twice. Tick yours.</small>' : ''}</span><i class="box">${icon('check')}</i></button></li>`; }).join('')}</ul><button type="button" class="go main" data-add></button>` : ''}${loose.length ? `<h3>${count(loose.length, 'film')} you watched, without stars</h3><p class="soft">Tap the stars to add them.</p><ul class="rowsof loose">${loose.map(([i]) => `<li>${mini(i)}<span><strong>${esc(T[i])}</strong>${stars(i)}</span></li>`).join('')}</ul>` : ''}${lost.length ? `<p class="soft">We could not find ${esc(lost.slice(0, 8).join(', '))}${lost.length > 8 ? ` and ${lost.length - 8} more` : ''}.</p>` : ''}`; rise(box.querySelectorAll('li'), 0, 35, 12); label(); box.scrollIntoView({block: 'nearest', behavior: still.matches ? 'auto' : 'smooth'});
     }, label = () => { const n = box.querySelectorAll('[aria-checked=true]').length, b = box.querySelector('[data-add]'); if (b) { b.textContent = `Add ${count(n, 'rating')}`; b.disabled = !n; } };
-    const open = async f => { const s = pick.lastElementChild; s.textContent = 'Opening'; try { const films = logged(await unzip(f)); offer(films.length ? (await api('letterboxd', {films})).films : {}, films); } catch (x) { toast(x.message); } s.textContent = 'Open the zip file'; };
-    p.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const name = p.querySelector('#lb').value.trim(); if (name) busy(p.querySelector('form .go'), 'Looking', async () => offer((await api('letterboxd', {username: name})).films)); });
+    const open = async f => { const s = pick.lastElementChild; s.textContent = 'Opening'; try { const file = logged(await unzip(f)), {films} = file; offer(films.length ? (await api('letterboxd', {films})).films : {}, films, file); } catch (x) { toast(x.message); } s.textContent = 'Open the zip file'; };
+    p.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const name = p.querySelector('#lb').value.trim(); if (name) busy(p.querySelector('form .go'), 'Looking', async () => { const r = await api('letterboxd', {username: name}); offer(r.films, r.sent); }); });
     p.querySelector('[type=file]').addEventListener('change', async e => { const f = e.target.files[0]; if (f) await open(f); e.target.value = ''; }); p.addEventListener('dragover', e => e.preventDefault()); p.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) open(f); });
     box.addEventListener('click', e => { const c = e.target.closest('[role=checkbox]'); if (c) { c.setAttribute('aria-checked', c.getAttribute('aria-checked') !== 'true'); play(c.querySelector('.box'), [{transform: 'scale(.7)'}, {transform: 'none'}], {duration: 420, easing: BACK}); return label(); } if (e.target.closest('[data-add]')) { const all = box.querySelectorAll('[aria-checked=true]'); all.forEach(x => rate(x.dataset.s, +x.dataset.n)); send(50); refresh(); toast(`${count(all.length, 'rating')} added`); if (box.querySelector('.loose')) { box.querySelectorAll('.tick,[data-add],h3:first-child').forEach(x => x.remove()); return; } shut(panel); } });
   })
@@ -606,14 +680,33 @@ function write(i) {
 let bell; const stageOf = s => s.open ? 'open' : new Date < new Date(s.opens_at) ? 'before' : 'closed';
 async function look() { const s = await api('status'); V.status = s; const stage = stageOf(s), t = new Date(stage === 'before' ? s.opens_at : s.closes_at) - Date.now(); clearTimeout(bell); if (stage !== 'closed') bell = setTimeout(() => again(), Math.min(2 ** 31 - 1, Math.max(5000, t + 16000))); const news = stage !== V.stage; V.stage = stage; return news; }
 const again = () => look().then(news => { if (news) dress(); }, () => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden && V.status) again(); });
+/* A refresh shows at once what was there before: the page keeps it on this device, draws it, and only then asks the server. If the server is slow or away, nothing disappears. */
+const KEPT = 'rewind-kept', reloaded = ['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type);
+function remember() {
+  if (V.stage === 'offline' || !V.status) return; const rows = [...$('rows').children].map(({r}) => ({head: r.head, from: r.from < 0 ? '' : slug(r.from), films: r.films.slice(0, 40).map(slug)}));
+  keep.set(KEPT, {v: 1, at: Date.now(), status: V.status, me: V.me && {person: V.me, ratings: Object.fromEntries(V.ratings), picks: V.picks, reviews: V.reviews, review_ids: V.ids, liked: [...V.liked]}, due: [...new Map([...flying, ...due])], deck: [DK.now, ...DK.line].filter(i => i >= 0).slice(0, 8).map(slug), rows});
+  try { sessionStorage['rewind-y'] = JSON.stringify({go: S.go, y: Math.round(scrollY)}); } catch { }
+}
+function resume() {
+  const k = keep.get(KEPT), film1 = s => where.get(s) ?? -1; if (k?.v !== 1 || !k.status || Date.now() - k.at > 30 * 864e5) return false;
+  try {
+    const t = Date.now(); V.status = {...k.status, open: t >= Date.parse(k.status.opens_at) && t < Date.parse(k.status.closes_at)}; V.stage = stageOf(V.status); if (k.me) for (const [s, n] of k.due) due.set(s, n); take(k.me);
+    [DK.now = -1, ...DK.line] = k.deck.map(film1).filter(i => i >= 0); oldRows = V.me ? k.rows.map(r => ({head: r.head, from: r.from ? film1(r.from) : -1, films: r.films.map(film1).filter(i => i >= 0)})) : [];
+    if (reloaded) yHeld = JSON.parse(sessionStorage['rewind-y'] ?? 'null'); return true;
+  } catch (e) { console.warn('Starting anew', e); keep.set(KEPT, null); due.clear(); Object.assign(V, NOBODY(), {stage: 'offline', status: null}); Object.assign(DK, {now: -1, line: []}); oldRows = []; yHeld = null; return false; }
+}
+addEventListener('pagehide', remember); document.addEventListener('visibilitychange', () => { if (document.hidden) remember(); });
+addEventListener('storage', e => { if (e.key !== KEPT || V.stage === 'offline') return; let here; try { here = !!JSON.parse(e.newValue)?.me; } catch { } if (here !== !!V.me) mine1().then(news => { if (news) dress(); }, () => {}); });   // Signed in or out in another tab.
+// Nothing has changed, so only what is out of sight is brought up to date.
+const wake = () => guess.work().then(() => { oldRows = []; if (due.size) send(50); if (S.go === 'mine') { if (votes()) fillAgain(); } else if (!S.go && V.me && votes()) freshRows(); });
 async function begin() {
-  if (location.protocol === 'file:') return; const ask = () => Promise.all([look(), load()]), rest = ms => new Promise(r => setTimeout(r, ms));
-  // One lost answer must not cost anyone their vote: it asks once more, then shows the plain list and keeps asking behind it.
-  try { await ask().catch(() => rest(900).then(ask)); } catch { V.stage = 'offline'; V.status = null; clearTimeout(bell); retry(ask, 5000); }
-  if (V.stage === 'open' && !V.me && !S.film && !S.who && !S.go && (window.opening.kind !== 'none' || window.opening.fresh)) S.go = 'join';   // Sign in comes first on every new visit.
+  if (location.protocol === 'file:') return; const awake = () => document.documentElement.classList.remove('waking', 'going'), want = S.go, kept = window.opening.kind === 'none' && resume() && (!!V.me || !want || want === 'join');   // Somebody who asks for a page of their own is asked about at the server first, or they might be sent to the sign-in for nothing.
+  const first = () => { if (V.stage === 'open' && !V.me && !S.film && !S.who && !S.go && (window.opening.kind !== 'none' || window.opening.fresh)) S.go = 'join'; };   // Sign in comes first on every new visit.
   if (window.opening.kind === 'none' && window.opening.fresh) play($('head').querySelector('.title'), [{clipPath: 'inset(0 100% 0 0)'}, {clipPath: 'inset(0 0 0 0)'}], {duration: 1100, delay: 120});
-  if (V.stage !== 'offline') { if (!V.me) await Promise.race([guess.work(), rest(1500)]); dress(); }
+  if (kept) { first(); dress(); awake(); const ask = async () => { const news = await Promise.all([look(), mine1()]); if (news.includes(true)) { await think(); if (due.size) send(50); dress(); } else wake(); }; ask().catch(() => retry(ask, 2500)); return; }
+  const ask = () => Promise.all([look(), load()]).catch(e => { V.stage = 'offline'; V.status = null; clearTimeout(bell); throw e; });
+  // One lost answer must not cost anyone their vote: it asks once more, then shows the plain list and keeps asking behind it.
+  try { await ask().catch(() => rest(900).then(ask)); first(); if (!V.me) await think(); } catch { retry(() => ask().then(() => { if (want && !S.go) S.go = want; dress(); }), 5000); }
+  dress(); awake();
 }
-function retry(ask, ms) {
-  const go1 = () => { clearTimeout(t); removeEventListener('online', go1); ask().then(dress, () => { V.stage = 'offline'; V.status = null; clearTimeout(bell); retry(ask, Math.min(60000, ms * 2)); }); }, t = setTimeout(go1, ms * (.8 + Math.random() * .4)); addEventListener('online', go1);
-}
+function retry(ask, ms) { const go1 = () => { clearTimeout(t); removeEventListener('online', go1); ask().catch(() => retry(ask, Math.min(60000, ms * 2))); }, t = setTimeout(go1, ms * (.8 + Math.random() * .4)); addEventListener('online', go1); }

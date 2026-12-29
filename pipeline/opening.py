@@ -1,5 +1,5 @@
 """Makes what the opening needs: the film pictures (web/assets/films*.webp) and the outlines of the title (web/opening.json).
-Also the five big pictures of the sign-in and guide screens (web/assets/scene*.webp), and the three faces on the podium of the guide.
+Also the five big pictures of the guide (web/assets/scene*.webp), and the three faces on the podium of the guide.
 Run it after changing FILMS:  python pipeline/opening.py [path of the club's font, ArabDances.ttf]
 Without that path the outlines stay as they are, and only the pictures are made again."""
 import io, json, math, pathlib, sqlite3, sys, urllib.request
@@ -45,7 +45,7 @@ def pictures():
 def scenes():
     for n, (slug, mid) in enumerate(SCENES):
         im = still(slug, "large"); a, b = im.size; w = b * 1.25; x = max(0, min(a - w, mid * a - w / 2)); im = im.crop((round(x), 0, round(x + w), b))
-        for name, h, q in (f"scene{n}.webp", 1080, 72), (f"scene{n}-s.webp", 600, 70):
+        for name, h, q in (f"scene{n}.webp", 1080, 88), (f"scene{n}-s.webp", 840, 82):
             im.resize((round(h * 1.25), h), Image.LANCZOS).save(OUT / name, quality=q, method=6); print(name, (OUT / name).stat().st_size // 1024, "KB")
     for n, (slug, x, y, w) in enumerate(FACES):
         im = still(slug, "large"); a, b = im.size; im.crop((round((x - w / 2) * a), round(y * b), round((x + w / 2) * a), round(y * b + w * a / 1.15))).resize((414, 360), Image.LANCZOS).save(OUT / f"face{n}.webp", quality=76, method=6)

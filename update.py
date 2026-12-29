@@ -28,6 +28,7 @@ if "gaps" in sys.argv:
     run("fetch_infobox.py", "--gaps", must=False)
     run("build.py", "--report")
     run("colors.py", must=False)
+    run("pictures.py", must=False)
     for job in ("catalogue", "wikidata", "moviebuff"): run("fetch_credits.py", job, "--gaps", must=False)
     run("fetch_texts.py", "india", "--gaps", must=False); run("credits.py"); run("fetch_posters.py", "pages", "--refresh", must=False)
     for job in ("links", "people", "photos"): run("fetch_credits.py", job, must=False)
@@ -45,6 +46,7 @@ run("fetch_posters.py", "match", *again, must=False)    # Posters, genres and la
 run("fetch_posters.py", "images", *again, must=False)
 run("build.py", "--report")
 run("colors.py", must=False)   # Reads only posters it has not seen before.
+run("pictures.py", must=False)   # Stills from the trailers of the best-known films.
 run("fetch_texts.py", "catalogue", "articles", *again, must=False)   # What each film is about.
 for job in ("catalogue", "wikidata", "articles", "links", "people", "photos"): run("fetch_credits.py", job, *again, must=False)   # Who made it and who plays in it.
 run("credits.py")

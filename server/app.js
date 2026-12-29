@@ -10,6 +10,8 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const GMAIL = /^([a-z0-9]+(?:\.[a-z0-9]+)*)(?:\+[a-z0-9._-]{1,40})?@(?:gmail|googlemail)\.com$/;
 const LEARNER = /^[a-z0-9]+(?:[._-][a-z0-9]+)*@learner\.manipal\.edu$/;
 const isGmail = (s) => { const n = GMAIL.exec(s)?.[1].replaceAll(".", "").length; return n >= 6 && n <= 30; };
+// One Gmail account answers to many spellings: dots and "+anything" don't count. The same rule as email_key in supabase/migrations.
+const mailbox = (s) => { const [box, host] = s.split("@"), own = box.split("+")[0]; return host === "learner.manipal.edu" ? `${own}@${host}` : `${own.replaceAll(".", "")}@gmail.com`; };
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, REASONS = ["rude", "spoiler", "spam", "other"];
 // A profile picture: a JPEG that the browser has already cut to a small square. Its size is read from the file itself.
 function readFace(s) {
@@ -81,13 +83,13 @@ const POST = {
     must(name.length >= 2, "Enter your name.");
     must(learner || isGmail(email), "Enter your Gmail (…@gmail.com) or your learner ID (…@learner.manipal.edu).");
     must(college || typed.length >= 2, "Choose your college.");
-    const mit = college?.id === MIT, year = mit ? form.year : null, branch = mit ? line(form.branch, 60) : null;
+    const back = form.back === true, mit = college?.id === MIT, year = mit ? form.year : null, branch = mit && !back ? line(form.branch, 60) : null;   // only the first time
     must(!mit || YEARS.includes(year), "Choose your year of study.");
-    must(!mit || branch.length >= 2, "Enter your branch.");
-    await limit(`email:${hash(email).slice(0, 24)}`, 10, 600);   // so nobody can keep guessing the name behind an email
+    must(!mit || back || branch.length >= 2, "Enter your branch.");
+    await limit(`email:${hash(mailbox(email)).slice(0, 24)}`, 10, 600);   // so nobody can keep guessing the name behind an email
     const token = randomBytes(32).toString("base64url");
-    const { back } = await rpc("join_rewind", { name, email, college: college?.name ?? typed, mahe: !!college?.mahe || learner, year, branch, twin_ok: form.twinOk !== false, session: hash(token) });
-    return { body: { joined: true, back }, headers: { "Set-Cookie": cookie(token, DAYS * 86400, request) } };
+    const joined = await rpc("join_rewind", { back, name, email, college: college?.name ?? typed, mahe: !!college?.mahe || learner, year, branch, twin_ok: form.twinOk !== false, session: hash(token) });
+    return { body: { joined: true, back: joined.back }, headers: { "Set-Cookie": cookie(token, DAYS * 86400, request) } };
   },
   async ratings(request, form) {
     const { id } = await me(request), list = form.ratings && typeof form.ratings === "object" && !Array.isArray(form.ratings) ? Object.entries(form.ratings) : [];
@@ -132,7 +134,8 @@ const POST = {
       films = form.films.flatMap((f) => (f && f.year === 2026 && (f.stars === 0 || isStars(f.stars)) &&   // 0: watched, but no stars given
          line(f.title, 200) ? [{ title: line(f.title, 200), year: 2026, tmdb: null, stars: f.stars }] : []));
     } else films = await fetchFeed(form.username);
-    return { body: { films: films.length ? await rpc("match_films", { films }) : {} } };
+    const own = form.films ? {} : { sent: films.filter((f) => f.year === 2026).map(({ title, stars }) => ({ title, stars })) };   // so the page can look for other spellings
+    return { body: { films: films.length ? await rpc("match_films", { films }) : {}, ...own } };
   },
   // Whether their Theatre Twin may see their name.
   async twin(request, form) {

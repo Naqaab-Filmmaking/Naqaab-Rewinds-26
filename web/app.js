@@ -8,8 +8,10 @@ const num = x => x.toLocaleString('en-IN'), names = (k, a) => a.map(i => D[k][i]
 
 // Links are stored without the parts every link shares; "~" stands for the film's own title.
 const own = i => T[i].replace(/ /g, '_'), enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+// The best-known films have a light poster and a still here on our own site (pipeline/wall.py), so what people see first never waits for another one.
+const OWN = new Set(D.own), ownArt = (i, c = '') => `assets/own/${slug(i)}${c}.webp`, uncut = i => !TINT[i].endsWith('!');
 // A poster in one of three sizes: 0 is the light copy (300 px wide), 1 is 500 px and 2 is 780 px. Wikipedia has only a light copy and the original file.
-const art = (i, full) => { const s = IMG[i]; if (!s || s.startsWith('https:')) return s.replace(/\?w=\d+$/, '?w=' + [300, 500, 780][+full || 0]);
+const art = (i, full) => { const s = IMG[i]; if (!full && OWN.has(i) && uncut(i)) return ownArt(i, '-p'); if (!s || s.startsWith('https:')) return s.replace(/\?w=\d+$/, '?w=' + [300, 500, 780][+full || 0]);
   if (s === '+' || s === '@') return `https://${s === '+' ? 'live' : 'images'}.metahub.space/poster/${['small', 'medium', 'large'][+full || 0]}/tt${IMDB[i]}/img`;
   const [, thumb, wiki, h, name] = s.match(/^([!=]?)([\w-]+)\/(\w\w)\/(.+)$/), f = name.replace('~', () => enc(own(i))), copy = thumb === '!' ? 330 : thumb && !full ? 250 : 0, p = `${wiki}/${copy ? 'thumb/' : ''}${h[0]}/${h}/${f}`;
   return copy ? `https://thumb.wikimedia.org/wikipedia/${p}/${copy}px-${f}` : 'https://upload.wikimedia.org/wikipedia/' + p; };
@@ -311,7 +313,9 @@ const kind = i => [names('langs', LI[i]).join(', '), names('genres', GI[i]).slic
 const why = i => via.has(i) ? `<mark>${esc(via.get(i))}</mark>` : esc(kind(i));   // The person's name, when that is why the film is here.
 // In the list: 500 px where the screen can show it, the light copy anywhere else.
 let fine = false;
-const card = i => art(i, fine && !'=!'.includes(IMG[i][0]) ? 1 : 0);
+const card = i => art(i, fine && !'=!'.includes(IMG[i][0]) && !(OWN.has(i) && uncut(i)) ? 1 : 0);
+// Our own copy stands there at once, and the 500 px one takes its place when it has arrived.
+function finer(m, i) { if (!fine || !OWN.has(i) || !uncut(i) || '=!'.includes(IMG[i][0])) return; const o = new Image; o.fetchPriority = 'low'; o.src = art(i, 1); o.decode().then(() => { if (!m.isConnected || !m.getAttribute('src')) return; m.t = performance.now(); m.src = o.src; }, () => {}); }
 const inside = i => `<a class="card" href="#film=${slug(i)}">${frame(i, `<img alt="" decoding="async" data-src="${esc(art(i))}">`)}<span class="text"><span class="name">${mark(i)}</span><span class="when">${why(i)}</span></span></a>${starry(i) ? stars(i) : votes() ? '<p class="notyet">Not out yet</p>' : ''}`;
 const slug = i => SLUG[i] || address(T[i]);
 
@@ -349,7 +353,7 @@ function fetchPosters() {
   late.forEach(m => ask(m, 'low'));
 }
 function ask(m, p) {
-  m.fetchPriority = p; m.t = performance.now(); const { i } = m.closest('li'); m.src = card(i); m.removeAttribute('data-src'); race(m, i);
+  m.fetchPriority = p; m.t = performance.now(); const { i } = m.closest('li'); m.src = card(i); m.removeAttribute('data-src'); race(m, i); finer(m, i);
 }
 // The light copy goes first. Wikipedia can take seconds to make one that nobody has looked at lately, so the original joins in and whichever arrives first is shown.
 // While other posters keep arriving the line is only busy, and a heavier file would slow them all down, so the original waits until they go quiet.
@@ -406,7 +410,7 @@ let rail = '';
 function faces() {
   const typed = words(S.q).join('').length, a = !S.q ? [] : search(S.q)?.who || people(S.q).filter(([sure]) => sure > 2 || (sure !== 1 || typed > 3) && (/\s/.test(S.q) || !sense(fold(S.q)) && !kindOf(fold(S.q)))).slice(0, 12).map(x => x[1]);
   const h = a.map(p => `<a href="#who=${esc(p.at)}"><span class="face" style="${shade(p.name)}">${face(p.name)}</span><span><b>${esc(p.name)}</b><small>${jobs(p.jobs)}</small></span></a>`).join('');
-  if (h !== rail) { $('crowd').innerHTML = rail = h; $('crowd').scrollLeft = 0; } $('crowd').hidden = !h;
+  if (h !== rail) { $('crowd').innerHTML = rail = h; $('crowd').scrollLeft = 0; } $('crowd').hidden = !h; rails($('crowd').parentNode);
 }
 // Every filter in use is shown above the list and goes away with one tap.
 let tagged = '';
@@ -458,6 +462,35 @@ const scrub = e => { const r = $('az').getBoundingClientRect(), j = Math.min(mar
 $('az').addEventListener('pointerdown', e => { $('az').setPointerCapture(e.pointerId); scrub(e); });
 $('az').addEventListener('pointermove', e => { if (e.buttons) scrub(e); });
 
+/* ---------- rows that go sideways ---------- */
+// A finger swipes them. With a mouse there is an arrow at each end that still has films, and the row can be dragged. A trackpad and Shift with the wheel work by themselves.
+const RAILS = '.row ul,.shelf1 ul,.alike ul,.stills ul,.shots ul,.crowd', mouse = matchMedia('(hover:hover) and (pointer:fine)'), turned = new ResizeObserver(a => a.forEach(e => ends(e.target)));
+function ends(ul) {
+  const n = ul.arrows; if (!n) return; const max = ul.scrollWidth - ul.clientWidth, [a, b] = n.children, pic = ul.querySelector('.poster,.face,img'); n.hidden = max < 12 || !ul.clientWidth; if (n.hidden) return;
+  a.disabled = ul.scrollLeft < 8; b.disabled = ul.scrollLeft > max - 8; n.style.top = `${ul.offsetTop + (pic ? pic.getBoundingClientRect().top - ul.getBoundingClientRect().top + pic.offsetHeight / 2 : ul.offsetHeight / 2)}px`;
+}
+function rails(root) {
+  if (!mouse.matches) return;
+  for (const ul of root.querySelectorAll(RAILS)) {
+    if (ul.arrows) { ends(ul); continue; } const n = ul.arrows = document.createElement('div'); n.className = 'ends'; n.innerHTML = `<button type="button" tabindex="-1" aria-label="Back">${'<svg aria-hidden="true"><use href="#i-left"/></svg>'}</button><button type="button" tabindex="-1" aria-label="More">${'<svg aria-hidden="true"><use href="#i-right"/></svg>'}</button>`; ul.after(n);
+    n.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; e.stopPropagation(); const by = b === n.firstChild ? -1 : 1, one = ul.closest('.shots'); ul.scrollBy({left: by * ul.clientWidth * (one ? 1 : .8), behavior: still.matches ? 'auto' : 'smooth'}); });
+    ul.addEventListener('scroll', () => ends(ul), {passive: true}); turned.observe(ul); new MutationObserver(() => ends(ul)).observe(ul, {childList: true}); ends(ul);
+  }
+}
+document.addEventListener('dragstart', e => { if (e.target.closest?.(RAILS)) e.preventDefault(); });
+document.addEventListener('pointerdown', e => {
+  const ul = e.pointerType === 'mouse' && !e.button && e.target.closest(RAILS); if (!ul || ul.scrollWidth - ul.clientWidth < 12) return;
+  const x0 = e.clientX, s0 = ul.scrollLeft; let on = false, x = x0, t = e.timeStamp, v = 0; cancelAnimationFrame(ul.glide);
+  const move = e => { if (!on && Math.abs(e.clientX - x0) < 7) return; if (!on) { on = true; ul.classList.add('held'); ul.setPointerCapture(e.pointerId); } const dt = Math.max(1, e.timeStamp - t); v = .7 * v + .3 * (x - e.clientX) / dt; x = e.clientX; t = e.timeStamp; ul.scrollLeft = s0 + x0 - x; };
+  const up = e => {
+    for (const [n, f] of [['pointermove', move], ['pointerup', up], ['pointercancel', up]]) removeEventListener(n, f); if (!on) return;
+    const stop = c => { c.preventDefault(); c.stopPropagation(); }; addEventListener('click', stop, {capture: true, once: true}); setTimeout(() => removeEventListener('click', stop, {capture: true}), 60);   // Letting go of a row does not open a film.
+    const done = () => ul.classList.remove('held'); if (e.timeStamp - t > 90 || Math.abs(v) < .05 || still.matches) return done(); if (ul.closest('.shots')) { done(); return ul.scrollTo({left: (Math.round(s0 / ul.clientWidth) + Math.sign(v)) * ul.clientWidth, behavior: 'smooth'}); }
+    let last = performance.now(); const go = now => { const dt = Math.min(40, now - last); last = now; ul.scrollLeft += v * dt; v *= Math.exp(-dt / 260); if (Math.abs(v) > .03) ul.glide = requestAnimationFrame(go); else done(); }; ul.glide = requestAnimationFrame(go);
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+});
+
 /* ---------- one film ---------- */
 const film = $('film'), panel = $('panel'); let openFilm = -1, openWho = '', pushed = 0, leaving = false, links = true;
 const CLOSE = '<div class="grip"><button class="x" type="button" aria-label="Close" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
@@ -475,7 +508,7 @@ const neat = s => {
 function tale(i) {
   if (!told.has(i)) told.set(i, (async () => {
     let lost = false; const get = u => fetch(u, {signal: AbortSignal.timeout?.(9000), referrerPolicy: 'no-referrer'}).then(r => r.ok ? r.json() : null).catch(() => { lost = true; });
-    const m = IMDB[i] && (await get(`https://cinemeta-live.strem.io/meta/movie/tt${IMDB[i]}.json`))?.meta || {}; let text = m.description, from = '';
+    let text = '', from = ''; if (IMDB[i]) for (const host of ['v3-cinemeta', 'cinemeta-live']) { text = (await get(`https://${host}.strem.io/meta/movie/tt${IMDB[i]}.json`))?.meta?.description; if (text) break; }   // The first answers at once, the second takes seconds but knows a few more.
     if (!text && WIKI[i]) { text = (await get('https://en.wikipedia.org/api/rest_v1/page/summary/' + article(i).slice(30).replace(/\//g, '%2F')))?.extract; from = article(i); }
     if (!text && lost) told.delete(i);   // Tried again next time.
     const tidy = neat(text || ''); return {text: tidy, from, lost, edited: tidy !== text};
@@ -492,11 +525,24 @@ function similar(i) {
   alike(i).catch(() => []).then(a => {
     if (openFilm !== i || !a.length) return; const box = film.querySelector('.alike'); box.hidden = false;
     box.innerHTML = `<h3>Similar films</h3><ul>${a.map(x => `<li><a class="card" href="#film=${slug(x)}">${frame(x, `<img alt="" loading="lazy" decoding="async" src="${esc(art(x))}">`)}<span class="name">${esc(T[x])}</span></a></li>`).join('')}</ul>`;
-    box.querySelectorAll('li').forEach((li, k) => { li.i = a[k]; });
+    box.querySelectorAll('li').forEach((li, k) => { li.i = a[k]; }); rails(box);
   });
 }
 // Cast, director, screenplay, story, music, and the synopsis where it is our own. 25 films to a file.
 async function crew(i) { const n = Math.floor(i / FEW); await extra(`film/${n}.js`); return window.CREW[n][i % FEW] || []; }
+// Stills from the trailers. The black bars that some of them have are cut off by making the picture a little larger than its frame.
+const shot = (v, big, s, full) => `<img alt="" loading="lazy" decoding="async" draggable="false" src="https://i.ytimg.com/vi/${v}/${full ? (big ? 'maxres' : 'sd') : 'mq'}${s[0]}.jpg"${+s.slice(1) ? ` style="transform:scale(${(1 / (1 - .02 * s.slice(1)) + .01).toFixed(3)})"` : ''}>`;
+function pictures(i, list) {
+  const box = film.querySelector('.stills'), a = (list || '').split(';').filter(Boolean).flatMap(x => { const [v, big, ...s] = x.split(','); return s.map(s => [v, +big, s]); }); if (!a.length) return; box.hidden = false;
+  box.innerHTML = `<h3>Pictures</h3><ul>${a.map((x, k) => `<li><button type="button" data-shot="${k}" aria-label="Picture ${k + 1} of ${a.length}">${shot(...x)}</button></li>`).join('')}</ul>`; rails(box);
+  box.onclick = e => { const b = e.target.closest('[data-shot]'); if (b) gallery(i, a, +b.dataset.shot); };
+}
+// The same stills, large, one at a time.
+function gallery(i, a, k) {
+  panel.innerHTML = `${CLOSE}<h2 class="sr" id="pt">Pictures of ${esc(T[i])}</h2><div class="shots"><ul>${a.map(x => `<li>${shot(...x, true)}</li>`).join('')}</ul><p aria-live="polite"></p></div>`; panel.classList.add('cinema'); panel.addEventListener('close', () => panel.classList.remove('cinema'), {once: true}); pop();
+  const ul = panel.querySelector('ul'), at = () => Math.round(ul.scrollLeft / ul.clientWidth), say = () => { panel.querySelector('.shots p').textContent = `${at() + 1} of ${a.length}`; }; ul.tabIndex = 0; ul.scrollLeft = k * ul.clientWidth; ul.focus({preventScroll: true}); say(); ul.addEventListener('scroll', say, {passive: true}); rails(panel);
+  ul.addEventListener('keydown', e => { const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (by) { e.preventDefault(); ul.scrollTo({left: (at() + by) * ul.clientWidth, behavior: still.matches ? 'auto' : 'smooth'}); } });
+}
 const person = s => { const [name, at, as] = s.split('|'); return {name, at: at || address(name), as: as || ''}; };
 const link = p => `<a class="link" href="#who=${esc(p.at)}">${esc(p.name)}</a>`, bones = n => '<i class="bone"></i>'.repeat(n);
 const lines = rows => rows.filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('');
@@ -504,7 +550,7 @@ let cast = [];
 function fillFilm(i) {
   const tap = (k, a) => a.map(v => `<button class="link" type="button" data-go="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join(', '), last = [['Genre', tap('genre', names('genres', GI[i]))], ['Language', tap('lang', names('langs', LI[i]))]];
   film.style.cssText = tint(i);
-  film.innerHTML = `${CLOSE}<div class="film"><div class="scene" aria-hidden="true">${IMDB[i] ? stillOf(i) : ''}</div>${frame(i, `<img class="in" alt="Poster of ${esc(T[i])}" src="${esc(IMG[i] && card(i))}">`)}<div><h2 id="ft">${esc(T[i])}</h2>${O[i] ? `<p class="orig">${esc(O[i])}</p>` : ''}<div class="story" aria-live="polite">${bones(4)}</div><dl>${lines([['Starring', bones(1)], ['Director', bones(1)], ...last])}</dl></div><div class="minebox">${mineBox(i)}</div><section class="talk" aria-label="Reviews" hidden></section><section class="alike" aria-label="Similar films" hidden></section></div>`;
+  film.innerHTML = `${CLOSE}<div class="film"><div class="scene" aria-hidden="true">${IMDB[i] ? stillOf(i) : ''}</div>${frame(i, `<img class="in" alt="Poster of ${esc(T[i])}" src="${esc(IMG[i] && card(i))}">`)}<div><h2 id="ft">${esc(T[i])}</h2>${O[i] ? `<p class="orig">${esc(O[i])}</p>` : ''}<div class="story" aria-live="polite">${bones(4)}</div><dl>${lines([['Starring', bones(1)], ['Director', bones(1)], ...last])}</dl></div><div class="minebox">${mineBox(i)}</div><section class="stills" aria-label="Pictures" hidden></section><section class="talk" aria-label="Reviews" hidden></section><section class="alike" aria-label="Similar films" hidden></section></div>`;
   similar(i); talk(i); setTimeout(() => { if (openFilm === i) sharpStill(film.querySelector('.scene .still')); }, 520);
   const tell = (text, from, edited) => { if (openFilm === i) film.querySelector('.story').innerHTML = `<p>${esc(text)}</p>${from ? `<a class="link soft" href="${esc(from)}" target="_blank" rel="noopener">${edited ? 'Adapted' : 'Text'} from Wikipedia</a>` : ''}`; };
   crew(i).catch(() => null).then(async c => {
@@ -513,7 +559,7 @@ function fillFilm(i) {
     film.querySelector('dl').innerHTML = lines([['Starring', all(few) + (more || cast.some(p => p.as) ? ` <button class="link soft more" type="button">${more ? `and ${more} more` : 'show roles'}</button>` : '')], ['Director', all(director)], [rest[4] === 'W' ? 'Writer' : 'Screenplay', all(writer)], ['Story', story.length === writer.length && story.every(p => writer.some(w => w.at === p.at)) ? '' : all(story)], ['Music', all(music)], ...last]);   // The same people twice say nothing new.
     const gaps = [[cast, 'cast'], [director, 'director'], [[...writer, ...story], 'screenplay'], [music, 'music']].filter(g => !g[0].length).map(g => g[1]);
     if (gaps.length) film.querySelector('dl').insertAdjacentHTML('afterend', `<p class="soft gaps">${c ? 'Not found yet: ' + gaps.join(', ') + '.' : 'Cast and crew could not be loaded. Check your connection and open the film again.'}</p>`);
-    if (rest[5]) return tell(rest[5]);
+    pictures(i, rest[6]); if (rest[5]) return tell(rest[5]);
     const t = IMDB[i] || WIKI[i] ? await tale(i) : {}; if (t.text) tell(t.text, t.from, t.edited); else if (openFilm === i) film.querySelector('.story').innerHTML = `<p class="soft">${t.lost ? 'The synopsis could not be loaded. Check your connection and open the film again.' : 'No synopsis has been published yet.'}</p>`;
   });
   film.scrollTop = 0;
@@ -688,7 +734,7 @@ addEventListener('hashchange', () => sync()); addEventListener('popstate', () =>
 done.known = Array.from({length: N}, (_, i) => i); counted = N;
 buildChips(); sync(true);
 // The first cards came with the page, so their posters may have failed or stalled before this script was listening.
-for (const li of list.children) { const m = li.querySelector('img[src]'); if (m) m.complete && !m.naturalWidth ? m.dispatchEvent(new Event('error')) : race(m, li.i); }
+for (const li of list.children) { const m = li.querySelector('img[src]'); if (m) m.complete && !m.naturalWidth ? m.dispatchEvent(new Event('error')) : race(m, li.i), finer(m, li.i); }
 // The search index is built in the gaps between frames, so the first search is instant and scrolling never waits for it.
 const idle = window.requestIdleCallback || (f => setTimeout(() => { const t = performance.now(); f({timeRemaining: () => 8 - performance.now() + t}); }, 50));
 const slice = d => { if (IX) return; file(() => d.timeRemaining() > 2); idle(filedTo < N ? slice : index); }; opening.ended.then(() => idle(slice));
