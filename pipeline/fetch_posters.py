@@ -68,9 +68,15 @@ def match(f):
     return k, r
 
 def image(tt):
-    from PIL import Image
-    with urllib.request.urlopen(urllib.request.Request(IMG.format(tt), headers={"User-Agent": "movie-index/1.0"}), timeout=30) as r: b = r.read(); at = "live" if "//live." in r.geturl() else "images"
-    r = measure(b); return tt, r if "none" in r else dict(at=at, **r)
+    """The poster from the "live" address if it is there: only that one lets the page compare two sizes of a poster. Otherwise from the other address."""
+    for url in (IMG.replace("//images.", "//live."), IMG):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url.format(tt), headers={"User-Agent": "movie-index/1.0"}), timeout=30) as r: b = r.read(); at = "live" if "//live." in r.geturl() else "images"
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and url != IMG: continue
+            raise
+        r = measure(b)
+        if "none" not in r or url == IMG: return tt, r if "none" in r else dict(at=at, **r)
 
 def measure(b):
     """Is this a poster? Its size, colours and a fingerprint of the picture."""
@@ -117,7 +123,7 @@ def run(name, work, todo, at_once, store, path):
             except Exception as e: bad += 1; print("  ", type(e).__name__, str(e)[:90], flush=True) if bad < 6 else None   # Asked again on the next run.
             if n % 50 == 0 or n == len(todo): path.write_text(json.dumps(store, ensure_ascii=False), encoding="utf8"); print(f"{name}: {n} of {len(todo)}, {time.time() - start:.0f} s, failed {bad}", flush=True)
 
-films = json.loads((C / "report.json").read_text(encoding="utf8")); films.sort(key=lambda f: -f["known"]); bare_poster = [f for f in films if not f["poster"] or "metahub.space" in f["poster"]]
+films = json.loads((C / "report.json").read_text(encoding="utf8")); films.sort(key=lambda f: -f["known"]); bare_poster = [f for f in films if not f["poster"] or re.search("metahub\\.space|wikimedia\\.org", f["poster"])]   # Wikipedia's posters are only about 260 px wide.
 def due(f):
     """Never asked, or an older answer that lacks something this film still needs."""
     r = found.get(key(f)); gaps = not f["genre"] or not f["langs"]

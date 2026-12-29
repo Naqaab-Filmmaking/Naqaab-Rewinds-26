@@ -1,7 +1,7 @@
 // Every address under /api. It checks what comes in; the rules of the vote themselves are in supabase/migrations.
 import { createHash, randomBytes } from "node:crypto";
 import { rpc, Stop } from "./db.js";
-import { COLLEGES, MIT, YEARS } from "./colleges.js";
+import { COLLEGES, findCollege, MIT, YEARS } from "./colleges.js";
 import { fetchFeed, isStars } from "./letterboxd.js";
 
 const COOKIE = "rewind", DAYS = 30, MAX_BODY = 200_000;
@@ -10,6 +10,17 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const GMAIL = /^([a-z0-9]+(?:\.[a-z0-9]+)*)(?:\+[a-z0-9._-]{1,40})?@(?:gmail|googlemail)\.com$/;
 const LEARNER = /^[a-z0-9]+(?:[._-][a-z0-9]+)*@learner\.manipal\.edu$/;
 const isGmail = (s) => { const n = GMAIL.exec(s)?.[1].replaceAll(".", "").length; return n >= 6 && n <= 30; };
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, REASONS = ["rude", "spoiler", "spam", "other"];
+// A profile picture: a JPEG that the browser has already cut to a small square. Its size is read from the file itself.
+function readFace(s) {
+  must(typeof s === "string" && s.length <= 80_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(s), "That picture could not be read.");
+  const b = Buffer.from(s, "base64");
+  must(b.length > 100 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff && b.at(-2) === 0xff && b.at(-1) === 0xd9, "That picture could not be read.");
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff; i += 2 + b.readUInt16BE(i + 2)) {
+    if ([0xc0, 0xc1, 0xc2].includes(b[i + 1])) { const h = b.readUInt16BE(i + 5), w = b.readUInt16BE(i + 7); must(w === h && w >= 64 && w <= 512, "That picture could not be read."); return b.toString("base64"); }
+  }
+  must(false, "That picture could not be read.");
+}
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const text = (v, max) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === "\n" || c === "\u200d" || c === "\u200c" ? c : "")).trim().slice(0, max) : "");
 const line = (v, max) => text(v, max * 2).replace(/\s+/g, " ").slice(0, max);
@@ -40,10 +51,20 @@ const GET = {
     return { body: { person: shown, ...(await rpc("my_votes", { person: id })) } };
   },
   reviews: async (request) => {
-    const film = new URL(request.url).searchParams.get("film");
+    // Anyone may read them, signed in or not. ?film=…&sort=top or new&page=0, 20 at a time.
+    const ask = new URL(request.url).searchParams, film = ask.get("film"), sort = ask.get("sort") ?? "top", page = ask.get("page") ?? "0";
     must(slugs([film]), "Which film?");
-    return { body: { reviews: await rpc("film_reviews", { film }) }, cache: "public, s-maxage=30, stale-while-revalidate=60" };
+    must(["top", "new"].includes(sort) && /^\d{1,3}$/.test(page), "That page could not be read.");
+    return { body: await rpc("film_reviews", { film, sort, page: Number(page) }), cache: "public, s-maxage=30, stale-while-revalidate=60" };
   },
+  // Someone's picture. A new one gets a new address, so browsers may keep it.
+  face: async (request) => {
+    const id = new URL(request.url).searchParams.get("id") ?? "", picture = ID.test(id) && (await rpc("face_picture", { id }));
+    if (!picture) throw new Stop(404, "There is no such picture.");
+    return { raw: Buffer.from(picture, "base64"), headers: { "Content-Type": "image/jpeg", "Content-Security-Policy": "default-src 'none'" }, cache: "public, max-age=86400, s-maxage=600" };
+  },
+  // How many people here watched each film, in steps of 5. The page uses it to guess what else someone saw.
+  seen: async () => ({ body: await rpc("seen_counts"), cache: "public, s-maxage=300, stale-while-revalidate=600" }),
   wrap: async (request) => { const { id } = await me(request); await limit(`wrap:${id}`, 30, 60); return { body: await rpc("my_wrap", { person: id }) }; },
   results: async () => {
     const results = await rpc("published_results");
@@ -56,18 +77,16 @@ const POST = {
   async join(request, form) {
     // A whole hostel can share one address, so this only stops a flood.
     await limit(`join:${hash(request.headers.get("x-real-ip") ?? "local").slice(0, 24)}`, 600, 3600);
-    const name = line(form.name, 60), email = line(form.email, 120).toLowerCase(), learner = LEARNER.test(email), college = COLLEGES.find((c) => c.id === form.college);
+    const name = line(form.name, 60), email = line(form.email, 120).toLowerCase(), learner = LEARNER.test(email), typed = form.college === "other" ? line(form.otherCollege, 100) : "", college = typed ? findCollege(typed) : COLLEGES.find((c) => c.id === form.college);
     must(name.length >= 2, "Enter your name.");
     must(learner || isGmail(email), "Enter your Gmail (…@gmail.com) or your learner ID (…@learner.manipal.edu).");
-    const other = form.college === "other" ? line(form.otherCollege, 100) : "";
-    must(college || other.length >= 2, "Choose your college.");
-    must(college || !learner, "A learner ID belongs to a MAHE college. Choose yours from the list.");
+    must(college || typed.length >= 2, "Choose your college.");
     const mit = college?.id === MIT, year = mit ? form.year : null, branch = mit ? line(form.branch, 60) : null;
     must(!mit || YEARS.includes(year), "Choose your year of study.");
     must(!mit || branch.length >= 2, "Enter your branch.");
     await limit(`email:${hash(email).slice(0, 24)}`, 10, 600);   // so nobody can keep guessing the name behind an email
     const token = randomBytes(32).toString("base64url");
-    const { back } = await rpc("join_rewind", { name, email, college: college?.name ?? other, mahe: !!college, year, branch, twin_ok: form.twinOk === true, session: hash(token) });
+    const { back } = await rpc("join_rewind", { name, email, college: college?.name ?? typed, mahe: !!college?.mahe || learner, year, branch, twin_ok: form.twinOk !== false, session: hash(token) });
     return { body: { joined: true, back }, headers: { "Set-Cookie": cookie(token, DAYS * 86400, request) } };
   },
   async ratings(request, form) {
@@ -90,6 +109,19 @@ const POST = {
     await limit(`review:${id}`, 20, 60);
     return { body: await rpc("save_review", { person: id, film: form.film, body }) };
   },
+  async like(request, form) {
+    const { id } = await me(request);
+    must(typeof form.review === "string" && ID.test(form.review) && typeof form.on === "boolean", "Which review?");
+    await limit(`like:${id}`, 60, 60);
+    return { body: await rpc("like_review", { person: id, review: form.review, on: form.on }) };
+  },
+  async report(request, form) {
+    const { id } = await me(request);
+    must(typeof form.review === "string" && ID.test(form.review), "Which review?");
+    must(REASONS.includes(form.reason), "Say what is wrong with it.");
+    await limit(`report:${id}`, 20, 600);
+    return { body: await rpc("report_review", { person: id, review: form.review, reason: form.reason }) };
+  },
   // Finds someone's 2026 films. Nothing is saved: they look through the list first, then it goes to /api/ratings.
   async letterboxd(request, form) {
     const { id } = await me(request);
@@ -97,7 +129,8 @@ const POST = {
     let films;
     if (form.films !== undefined) {   // from their own export file, read in the browser: checked like anything a visitor sends
       must(Array.isArray(form.films) && form.films.length <= 1000, "That file could not be read.");
-      films = form.films.flatMap((f) => (f && f.year === 2026 && isStars(f.stars) && line(f.title, 200) ? [{ title: line(f.title, 200), year: 2026, tmdb: null, stars: f.stars }] : []));
+      films = form.films.flatMap((f) => (f && f.year === 2026 && (f.stars === 0 || isStars(f.stars)) &&   // 0: watched, but no stars given
+         line(f.title, 200) ? [{ title: line(f.title, 200), year: 2026, tmdb: null, stars: f.stars }] : []));
     } else films = await fetchFeed(form.username);
     return { body: { films: films.length ? await rpc("match_films", { films }) : {} } };
   },
@@ -107,6 +140,12 @@ const POST = {
     must(typeof form.ok === "boolean", "Yes or no?");
     await limit(`twin:${id}`, 30, 60);
     return { body: await rpc("save_twin_choice", { person: id, twin_ok: form.ok }) };
+  },
+  // Their picture, or an empty one to take it away.
+  async face(request, form) {
+    const { id } = await me(request), picture = form.picture === "" ? "" : readFace(form.picture);
+    await limit(`face:${id}`, 10, 600);
+    return { body: await rpc("save_face", { person: id, picture }) };
   },
   async signout(request) {
     const session = sessionOf(request);
@@ -138,7 +177,8 @@ export async function handle(request) {
   try {
     const name = new URL(request.url).pathname.replace(/^\/api\//, ""), routes = { GET, POST }[request.method], route = routes && Object.hasOwn(routes, name) ? routes[name] : null;
     if (!route) return answer(404, { error: "There is nothing here." });
-    const { body, cache, headers } = await route(request, request.method === "POST" ? await readForm(request) : undefined);
+    const { body, raw, cache, headers } = await route(request, request.method === "POST" ? await readForm(request) : undefined);
+    if (raw) return new Response(raw, { headers: { "Cache-Control": cache, "X-Content-Type-Options": "nosniff", ...headers } });
     return answer(200, body, { ...(cache && { "Cache-Control": cache }), ...headers });
   } catch (e) {
     if (e instanceof Stop) return answer(e.status, { error: e.message });

@@ -61,4 +61,4 @@ If something goes wrong on the way, run the same command again. Everything fetch
 
 ## Rights
 
-Film data comes from Wikipedia (CC BY-SA 4.0), Wikidata (CC0) and Stremio's film catalogue. Posters belong to their studios and photos to their photographers. Both are linked, not copied, and photographers are named on the site. Texts read to find similar films stay in `data/cache` and are not on the site.
+Film data comes from Wikipedia (CC BY-SA 4.0), Wikidata (CC0) and Stremio's film catalogue. Posters belong to their studios and photos to their photographers. Both are linked, not copied, and photographers are named on the site. Only the scenes in the opening, the sign-in and the guide and the sheet of posters for the spiral are small copies, in `web/assets`; they belong to their studios too. Texts read to find similar films stay in `data/cache` and are not on the site.

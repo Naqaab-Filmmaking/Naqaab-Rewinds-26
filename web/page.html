@@ -4,51 +4,66 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Naqaab Rewinds'26</title>
-<meta name="description" content="Every movie of 2026 in one list, with posters, cast and crew. Search by title, actor, director, language or country.">
-<meta name="theme-color" content="#130e10">
+<meta name="description" content="Rate every film you watched this year, pick your winners, write reviews and get your own movie wrap. By Naqaab, the film club of MIT Manipal.">
+<meta name="theme-color" content="#08080a">
+<link rel="preconnect" href="https://live.metahub.space">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
 <link rel="preconnect" href="https://upload.wikimedia.org">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f6efe9'/%3E%3Cpath d='M12 9l12 7-12 7z' fill='%23130e10'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2308080a'/%3E%3Cpath d='M16 8L6 16l10 8zM26 8l-10 8 10 8z' fill='%23efb542'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/anton.woff" as="font" type="font/woff" crossorigin>
 <style>
 /*STYLES*/
 </style>
-<script>if (location.hash.length > 1) document.documentElement.className = 'wait';</script>
 </head>
 <body>
-<div class="glow on" id="g0" style="--c:/*GLOW*/"></div><div class="glow" id="g1"></div>
-<header class="wrap"><h1>Naqaab Rewinds'26</h1></header>
-<div class="dock" id="dock">
-  <div class="tools"><div class="wrap">
-    <div class="find" role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
-      <label class="sr" for="q">Search titles, people, languages, countries and genres</label>
-      <input id="q" type="search" placeholder="Search movies or people" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-      <button id="wipe" type="button" aria-label="Clear search" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
-    <div class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg><span id="sortname">Best known</span>
-      <select id="sort" aria-label="Sort by"><option value="known">Best known</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="az">Title A to Z</option><option value="za">Title Z to A</option><option value="dir">Director A to Z</option></select></div>
-    <button class="tool" id="filter" type="button" aria-label="Filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg><span>Filters</span></button>
-  </div></div>
-  <div class="langs"><div class="wrap rail" id="langs" role="group" aria-label="Language"></div></div>
-</div>
-<main class="wrap">
-  <div class="sum"><p id="count" role="status"></p><div class="seg" role="group" aria-label="View">
-    <button id="vgrid" type="button" aria-label="Posters"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="16" rx="1.5"/></svg></button>
-    <button id="vrows" type="button" aria-label="List"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div></div>
-  <p class="note" id="blocked" hidden>Posters are blocked here or you are offline. Open this page in Chrome or Edge with an internet connection to see them.</p>
-  <div class="on" id="on" role="group" aria-label="Filters in use" hidden></div>
-  <div class="crowd" id="crowd" role="group" aria-label="People" hidden></div>
-  <ul id="list" role="list"><!--FIRST--></ul>
-  <div class="none" id="none" hidden><b>No movies found</b><span id="nonetext"></span><p><button class="go" id="reset" type="button">Show all movies</button></p></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><!--MARKS-->
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></symbol><symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></symbol>
+<symbol id="i-films" viewBox="0 0 24 24"><rect x="3.5" y="4" width="7" height="16" rx="1.5"/><rect x="13.5" y="4" width="7" height="16" rx="1.5"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-awards" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 20h8"/></symbol><symbol id="i-you" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.500 20c1-4 4-6 7.500-6s6.500 2 7.500 6"/></symbol>
+<symbol id="i-like" viewBox="0 0 24 24"><path d="M7 11v9H4v-9zM7 11l4-7c1.500 0 2.500 1 2.500 2.500V10H19a1.800 1.800 0 0 1 1.800 2.200l-1.300 6A2.300 2.300 0 0 1 17.200 20H7"/></symbol><symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h12l-2.500 4L17 12H5"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.500l6 6 6-6"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-4"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3.500l1.500-3h6l1.500 3H20v11H4z"/><circle cx="12" cy="13" r="3.500"/></symbol><symbol id="i-rewind" viewBox="0 0 24 24"><path d="M11 6l-7 6 7 6zM20 6l-7 6 7 6z"/></symbol></svg>
+<div id="opening"><canvas aria-hidden="true"></canvas><div class="card" role="img" aria-label="Naqaab's Rewinds'26"><svg class="club" aria-hidden="true"><use href="#m-club"/></svg><svg class="title" aria-hidden="true"><use href="#m-title"/></svg></div><i class="dot"></i><button type="button">Skip</button></div>
+<script>
+/*OPENING*/
+</script>
+<header class="wrap" id="head"><a class="mark" href="#" aria-label="Naqaab's Rewinds'26, all films"><svg class="club" aria-hidden="true"><use href="#m-club"/></svg><svg class="title" aria-hidden="true"><use href="#m-title"/></svg></a>
+  <nav id="tabs" aria-label="Main" hidden><span class="lamp" aria-hidden="true"></span><a href="#" data-tab=""><svg aria-hidden="true"><use href="#i-films"/></svg>Films</a><a href="#go=mine" data-tab="mine"><svg aria-hidden="true"><use href="#i-rewind"/></svg>My Rewind</a><a href="#go=awards" data-tab="awards"><svg aria-hidden="true"><use href="#i-awards"/></svg>Awards</a><a href="#go=wrap" data-tab="wrap"><img src="assets/logo.webp" alt="" width="21" height="28">Wrap</a><a href="#go=you" data-tab="you"><svg aria-hidden="true"><use href="#i-you"/></svg>You</a></nav></header>
+<main id="screen" class="wrap" hidden></main>
+<main id="films">
+  <section id="lead"><div class="wrap"><h1>Every film of 2026</h1></div></section>
+  <div class="dock" id="dock">
+    <div class="tools"><div class="wrap">
+      <div class="find" role="search"><svg aria-hidden="true"><use href="#i-search"/></svg>
+        <label class="sr" for="q">Search titles, people, languages, countries and genres</label>
+        <input id="q" type="search" placeholder="Search movies or people" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+        <button id="wipe" type="button" aria-label="Clear search" tabindex="-1"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
+      <div class="tool"><svg aria-hidden="true"><use href="#i-sort"/></svg><span id="sortname">Best known</span>
+        <select id="sort" aria-label="Sort by"><option value="known">Best known</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="az">Title A to Z</option><option value="za">Title Z to A</option><option value="dir">Director A to Z</option></select></div>
+      <button class="tool" id="filter" type="button" aria-label="Filters"><svg aria-hidden="true"><use href="#i-filter"/></svg><span>Filters</span></button>
+    </div></div>
+    <div class="langs"><div class="wrap rail" id="langs" role="group" aria-label="Language"></div></div>
+  </div>
+  <div id="rows"></div>
+  <div class="wrap" id="body">
+    <div class="sum"><p id="count" role="status"></p><div class="seg" role="group" aria-label="View">
+      <button id="vgrid" type="button" aria-label="Posters"><svg aria-hidden="true"><use href="#i-films"/></svg></button>
+      <button id="vrows" type="button" aria-label="List"><svg aria-hidden="true"><use href="#i-rows"/></svg></button></div></div>
+    <p class="note" id="blocked" hidden>Posters are blocked here or you are offline. Open this page in Chrome or Edge with an internet connection to see them.</p>
+    <div class="on" id="on" role="group" aria-label="Filters in use" hidden></div>
+    <div class="crowd" id="crowd" role="group" aria-label="People" hidden></div>
+    <ul id="list" role="list"><!--FIRST--></ul>
+    <div class="none" id="none" hidden><b>No movies found</b><span id="nonetext"></span><p><button class="go" id="reset" type="button">Show all movies</button></p></div>
+  </div>
+  <footer class="wrap">Film data from Wikipedia (CC BY-SA 4.0) and Wikidata (CC0). Pictures belong to their studios. <button class="link" id="csv" type="button">Download the list as CSV</button></footer>
 </main>
 <div class="az" id="az" hidden aria-hidden="true"></div>
-<nav class="bar" id="bar" aria-label="Search, sort and filter">
-  <button id="bfind" type="button" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><span>Search</span></button>
-  <button id="bsort" type="button" aria-label="Sort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg><span></span></button>
-  <button id="bfilter" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg><span>Filters</span></button>
-</nav>
 <button id="up" type="button" aria-label="Back to top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
-<footer class="wrap">Film data from Wikipedia (CC BY-SA 4.0) and Wikidata (CC0). <button class="link" id="csv" type="button">Download the list as CSV</button></footer>
 <dialog id="film" aria-labelledby="ft"></dialog>
 <dialog id="panel" aria-labelledby="pt"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
 <noscript><p class="wrap">Turn on JavaScript to search and see every movie.</p></noscript>
 
 <script>/*MOVIE DATA*/</script>
@@ -57,4 +72,3 @@
 </script>
 </body>
 </html>
-

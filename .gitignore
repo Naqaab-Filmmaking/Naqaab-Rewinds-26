@@ -6,3 +6,5 @@ __pycache__/
 .private/
 # Made by `npm run seed`.
 supabase/seed.sql
+# The big film stills that pipeline/opening.py cuts its pictures from. It fetches them again when they are missing.
+data/cache/stills/

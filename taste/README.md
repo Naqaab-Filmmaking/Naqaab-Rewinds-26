@@ -27,6 +27,7 @@ Every film is described in seven ways, and two films are as alike as those descr
 | `groups.py` | The taste groups, and what pulls a film into each |
 | `sense.py` | What everyday words in the search box mean, such as "scary" or "heist" |
 | `model.py` | Does the work, and writes `data/taste.json`, `data/taste.npz` and `data/sense.json` |
+| `guess.py` | Films someone probably watched: a starting chance for each film, the 28 kinds, and the people who link films. Reads `data/cache/views.json`, writes `data/guess.json`. [web](../web/README.md) explains how the page uses it |
 | `publish.py` | Puts the result in the database and on the site. The build calls it |
 | `check.py` | `python taste/check.py "Scream 7"` shows a film's themes, moods and closest films with the reasons. Without a title it tests the whole model against chance |
 

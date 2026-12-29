@@ -3,9 +3,10 @@
     data/movies.db    everything: movie_taste (moods and place on the map), movie_themes, taste_groups, movie_groups, similar_movies (how alike, and why)
     site/sense/N.js   which films an everyday word is about, for the search box: words and films, nothing else
     site/alike/N.js   only the names of the films most like each film, 500 films to a file, for "Similar films"
+    site/watch.js     for "You probably watched these" (guess.py): seven signs a film, its starting chance and the numbers of its three nearest kinds, and the people who link two films or more
 
-Groups, scores, reasons and the map stay in the database. The site never gets them."""
-import hashlib, json, pathlib, sqlite3, sys
+Groups, their names, scores, reasons and the map stay in the database. The site never gets them."""
+import hashlib, json, math, pathlib, sqlite3, sys
 sys.path.append(str(pathlib.Path(__file__).parent))
 from groups import GROUPS
 from traits import LABEL, MOODS
@@ -18,6 +19,8 @@ def read():
     p = ROOT / "data" / "taste.json"; return json.loads(p.read_text(encoding="utf8")) if p.exists() else {}
 def senses():
     p = ROOT / "data" / "sense.json"; return json.loads(p.read_text(encoding="utf8")) if p.exists() else {}
+def guesses():
+    p = ROOT / "data" / "guess.json"; return json.loads(p.read_text(encoding="utf8")) if p.exists() else {}
 def shelf(s):   # The same sum as in pipeline/people.py and web/app.js.
     h = 0
     for c in s: h = (h * 31 + ord(c)) % 2 ** 32
@@ -54,3 +57,10 @@ def site(taste, order):
     for w, films in sorted(senses().items()):
         if rows := "".join(two(row[s]) for s in films if s in row): parts[shelf(w[:3])].append(w + "|" + rows)
     for n, lines in parts.items(): (out / f"{n}.js").write_text(f"(window.SENSE||={{}})[{n}]={json.dumps(chr(10).join(lines))}", encoding="utf8", newline="\n")
+
+def watch(order):
+    E = guesses(); G, row, out = E.get("films", {}), {s: i for i, s in enumerate(order)}, []
+    for s in order:
+        chance, kinds = G.get(s, [.0001, []]); out.append(SIGNS[max(0, min(89, round(89 * (math.log10(max(chance, 1e-4)) / 4 + 1))))] + "".join(SIGNS[k] + SIGNS[round(w * 89)] for k, w in (kinds + [[0, 0]] * 3)[:3]))
+    folk = [f"{n}|{a}|" + "".join(two(row[f]) + SIGNS[round(w * 89)] + job[0] for f, (w, job) in films.items() if f in row) for n, a, films in E.get("people", [])]
+    (ROOT / "site" / "watch.js").write_text("window.WATCH=" + json.dumps("".join(out)) + ";window.FOLK=" + json.dumps("\n".join(folk), ensure_ascii=False), encoding="utf8", newline="\n")

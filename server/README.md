@@ -6,8 +6,9 @@ The film pages stay plain files. Only this part needs a database.
 |---|---|
 | `../supabase/migrations/` | The database, with every rule of the vote: one person per email, voting only between the two dates, counting only afterwards |
 | `app.js` | Every address under `/api`: who may call it and what it accepts |
-| `colleges.js` | The college list. The first one, MIT Manipal, is the only one asked for year and branch |
+| `colleges.js` | The college list: the colleges of MAHE, then well-known ones in the rest of India. Visitors can type another one. The part in brackets and the city make the tag, such as VIT Chennai. The first, MIT Manipal, is the only one asked for year and branch |
 | `letterboxd.js` | Reads someone's public Letterboxd feed by username |
+| `members.js`, `members.py` | Reads the member list. `python server/members.py <spreadsheet>` makes it from the Naqaab Database, into `.private/`, which never goes into git |
 | `films.js`, `seed.js` | The film list for the vote, from `../data/movies.db` |
 | `admin.js` | What the team runs: dates, members, counting, publishing |
 | `local.js`, `dev.js` | The same database and site on your own computer |
@@ -36,11 +37,16 @@ After a change to the films, send the list again with `npm run admin films`: a f
 | `POST /api/join` | `{name, email, college, otherCollege?, year?, branch?, twinOk?}`. Joins, or signs in again when the email is known and the name and college match (`back: true`) |
 | `POST /api/signout` | Signs out on this device |
 | `POST /api/twin` | `{ok: true}`: may their Theatre Twin see their name? |
+| `POST /api/face` | `{picture}`: their profile picture, a square JPEG in base64 that the page has already made small. Empty takes it away |
+| `GET /api/face?id=` | That picture |
+| `GET /api/seen` | How many voters watched each film, in steps of 5, for the suggestions |
 | `POST /api/ratings` | `{ratings: {"film-address": 4.5}}`, up to 300 at once; 0 takes one back |
 | `POST /api/ballot` | `{picks: [{award, place?, film, name?}]}`, the whole ballot each time |
 | `POST /api/review` | `{film, body}`; an empty body deletes it |
-| `GET /api/reviews?film=` | The reviews of one film |
-| `POST /api/letterboxd` | `{username}`, or `{films: [{title, year, stars}]}` from an export. Answers with the matches and saves nothing |
+| `GET /api/reviews?film=&sort=&page=` | One film's reviews, for anyone, signed in or not. `sort` is `top` (most liked) or `new`; 20 to a page |
+| `POST /api/like` | `{review, on}`: like a review, or take it back |
+| `POST /api/report` | `{review, reason}`: rude, spoiler, spam or other |
+| `POST /api/letterboxd` | `{username}`, or `{films: [{title, year, stars}]}` from an export, with 0 stars for a film that was only marked as watched. Answers with the matches and saves nothing |
 | `GET /api/wrap` | Their movie wrap and Theatre Twin |
 | `POST /api/forget` | Deletes them and everything they gave, while voting is open |
 | `GET /api/results` | The results, once published. With titles, posters and the prize reviews, so the Naqaab website needs only this one |
@@ -51,7 +57,11 @@ An error always comes as `{error: "words for the visitor"}`.
 
 - An email is a Gmail (`@gmail.com`) or a learner ID (`@learner.manipal.edu`). Dots and capitals in a Gmail make no difference: it is still one person.
 - No code is sent, so an email isn't proof of who someone is. To get back in on another device they enter the same name and college too, and can try 10 times in 10 minutes.
-- The member list is a CSV with one person per line, their Naqaab ID first and any of their emails after it. Both emails lead to the same account, so a member has one ballot. Send the list again whenever it changes: people who already joined are marked too.
+- The member list is a CSV with one person per line: Naqaab ID, position and any of their emails. The position is a badge on their profile, on My Rewind and beside their reviews, where everyone sees it: Naqaab Workcomm, Naqaab Mancomm, or for the board what they do, such as Naqaab President. Both emails lead to the same account, so a member has one ballot. Send the list again whenever it changes: people who already joined are marked too.
+
+## Public reviews
+
+Everyone can read them. They show the name, college, member tag, star rating and likes, never an email. Anyone signed in can write, like or report. `npm run admin reviews` and `npm run admin people` save the college, year and branch of each person for the team, so it can choose the prize winners among them. The page tells only MIT Manipal students about rewards. A report hides nothing by itself: `npm run admin reports` lists them, and the team hides or keeps each one. A picture shows next to the name if they added one; `npm run admin remove-face <review>` takes it away. Likes don't decide the prizes.
 
 ## How votes are counted
 

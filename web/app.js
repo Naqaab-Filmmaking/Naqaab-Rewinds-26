@@ -8,9 +8,9 @@ const num = x => x.toLocaleString('en-IN'), names = (k, a) => a.map(i => D[k][i]
 
 // Links are stored without the parts every link shares; "~" stands for the film's own title.
 const own = i => T[i].replace(/ /g, '_'), enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-// The light copy of a poster, or with "full" the original file.
-const art = (i, full) => { const s = IMG[i]; if (!s || s.startsWith('https:')) return s;
-  if (s === '+' || s === '@') return `https://${s === '+' ? 'live' : 'images'}.metahub.space/poster/${full ? 'medium' : 'small'}/tt${IMDB[i]}/img`;
+// A poster in one of three sizes: 0 is the light copy (300 px wide), 1 is 500 px and 2 is 780 px. Wikipedia has only a light copy and the original file.
+const art = (i, full) => { const s = IMG[i]; if (!s || s.startsWith('https:')) return s.replace(/\?w=\d+$/, '?w=' + [300, 500, 780][+full || 0]);
+  if (s === '+' || s === '@') return `https://${s === '+' ? 'live' : 'images'}.metahub.space/poster/${['small', 'medium', 'large'][+full || 0]}/tt${IMDB[i]}/img`;
   const [, thumb, wiki, h, name] = s.match(/^([!=]?)([\w-]+)\/(\w\w)\/(.+)$/), f = name.replace('~', () => enc(own(i))), copy = thumb === '!' ? 330 : thumb && !full ? 250 : 0, p = `${wiki}/${copy ? 'thumb/' : ''}${h[0]}/${h}/${f}`;
   return copy ? `https://thumb.wikimedia.org/wikipedia/${p}/${copy}px-${f}` : 'https://upload.wikimedia.org/wikipedia/' + p; };
 const article = i => { const s = WIKI[i]; if (!s) return ''; return 'https://en.wikipedia.org/wiki/' + s.replace('~', () => enc(own(i)).replace(/%(2F|3A|28|29|2C|21|27)/g, decodeURIComponent)); };
@@ -288,13 +288,13 @@ function order(k) {
   return done[k] = a;
 }
 const LABEL = {'?': 'Not known', yes: 'With a poster', no: 'Without a poster'}, NAMES = {lang: 'Language', country: 'Country', genre: 'Genre', poster: 'Poster'}, NONE = {lang: '', country: '', genre: '', poster: ''};
-const START = {q: '', lang: '', country: '', genre: '', poster: '', sort: 'known', view: 'grid', film: '', who: ''}, ONLY = ['country', 'genre', 'poster'];
+const START = {q: '', lang: '', country: '', genre: '', poster: '', sort: 'known', view: 'grid', film: '', who: '', go: ''}, ONLY = ['country', 'genre', 'poster'];
 let S = {...START};
 const inn = (idx, list, v) => { const k = list.indexOf(v); return v === '?' ? i => !idx[i].length : i => idx[i].includes(k); };
 const TEST = {lang: v => inn(LI, D.langs, v), country: v => inn(CI, D.countries, v), genre: v => inn(GI, D.genres, v), poster: v => i => (v === 'yes') === !!IMG[i]};
 function pick(skip) {
   const f = search(S.q), t = Object.keys(TEST).filter(k => S[k] && k !== skip).map(k => TEST[k](S[k]));
-  let a = order(S.sort); if (f) a = a.filter(i => f.score[i]); for (const g of t) a = a.filter(g);
+  let a = S.sort === 'known' && !f ? guess.order() : order(S.sort); if (!f && votes() && V.ratings.size) { const r = new Set([...V.ratings.keys()].map(s => where.get(s))); a = a.filter(i => !r.has(i)); } if (f) a = a.filter(i => f.score[i]); for (const g of t) a = a.filter(g);
   return f && S.sort === 'known' ? (a === done.known ? [...a] : a).sort((x, y) => f.score[y] - f.score[x]) : a;
 }
 
@@ -309,23 +309,27 @@ const mark = i => { const ws = S.q && words(S.q); if (!ws || !ws.length) return 
   return T[i].split(/([\p{L}\p{N}\p{M}'’]+)/u).map((p, k) => { if (!(k % 2)) return esc(p); const f = fold(p), w = ws.filter(w => f.startsWith(w)).sort((a, b) => b.length - a.length)[0]; return w ? f.length === p.length ? `<mark>${esc(p.slice(0, w.length))}</mark>${esc(p.slice(w.length))}` : `<mark>${esc(p)}</mark>` : esc(p); }).join(''); };
 const kind = i => [names('langs', LI[i]).join(', '), names('genres', GI[i]).slice(0, 2).join(', ')].filter(Boolean).join(' · ');
 const why = i => via.has(i) ? `<mark>${esc(via.get(i))}</mark>` : esc(kind(i));   // The person's name, when that is why the film is here.
-const inside = i => `<a class="card" href="#film=${slug(i)}">${frame(i, `<img alt="" decoding="async" data-src="${esc(art(i))}">`)}<span class="text"><span class="name">${mark(i)}</span><span class="when">${why(i)}</span></span></a>`;
+// In the list: 500 px where the screen can show it, the light copy anywhere else.
+let fine = false;
+const card = i => art(i, fine && !'=!'.includes(IMG[i][0]) ? 1 : 0);
+const inside = i => `<a class="card" href="#film=${slug(i)}">${frame(i, `<img alt="" decoding="async" data-src="${esc(art(i))}">`)}<span class="text"><span class="name">${mark(i)}</span><span class="when">${why(i)}</span></span></a>${starry(i) ? stars(i) : votes() ? '<p class="notyet">Not out yet</p>' : ''}`;
 const slug = i => SLUG[i] || address(T[i]);
 
 /* ---------- the list: only the cards near the screen exist ---------- */
 const list = $('list'), made = new Map;
-let shown = [], cols = 2, rowH = 0, top0 = 0, from = -1, to = -1, lastY = 0, lastT = 0, speed = 0, settle, spell = '';
+let shown = [], cols = 2, rowH = 0, top0 = 0, dock0 = 0, from = -1, to = -1, lastY = 0, lastT = 0, speed = 0, settle, spell = '';
 for (const li of list.children) { li.i = +li.dataset.i; made.set(li.i, li); }
 function measure() {
   const cs = getComputedStyle(list), gap = parseFloat(cs.rowGap) || 0, w = list.clientWidth;
   cols = cs.gridTemplateColumns.split(' ').length;
-  rowH = S.view === 'list' ? 80 : (w - parseFloat(cs.columnGap) * (cols - 1)) / cols * 1.5 + 68 + gap;
-  top0 = list.getBoundingClientRect().top + scrollY;
+  fine = S.view !== 'list' && !navigator.connection?.saveData && (w - parseFloat(cs.columnGap) * (cols - 1)) / cols * devicePixelRatio > 330;
+  rowH = S.view === 'list' ? 80 : (w - parseFloat(cs.columnGap) * (cols - 1)) / cols * 1.5 + (votes() ? 96 : 68) + gap;
+  top0 = list.getBoundingClientRect().top + scrollY; dock0 = $('lead').offsetTop + $('lead').offsetHeight;
   list.style.height = Math.max(0, Math.ceil(shown.length / cols) * rowH - gap) + 'px'; list.style.boxSizing = 'border-box';
 }
 function node(i) {
   let li = made.get(i);
-  if (li) made.delete(i); else { li = document.createElement('li'); li.i = i; li.innerHTML = inside(i); }
+  if (li) { made.delete(i); const g = li.querySelector('.rate'); if (g) paint(g); } else { li = document.createElement('li'); li.i = i; li.innerHTML = inside(i); }
   made.set(i, li); return li;
 }
 function render(force) {
@@ -345,7 +349,7 @@ function fetchPosters() {
   late.forEach(m => ask(m, 'low'));
 }
 function ask(m, p) {
-  m.fetchPriority = p; m.t = performance.now(); m.src = m.dataset.src; m.removeAttribute('data-src'); race(m, m.closest('li').i);
+  m.fetchPriority = p; m.t = performance.now(); const { i } = m.closest('li'); m.src = card(i); m.removeAttribute('data-src'); race(m, i);
 }
 // The light copy goes first. Wikipedia can take seconds to make one that nobody has looked at lately, so the original joins in and whichever arrives first is shown.
 // While other posters keep arriving the line is only busy, and a heavier file would slow them all down, so the original waits until they go quiet.
@@ -360,30 +364,24 @@ function race(m, i, since = performance.now(), wait = 1200) {
   }, wait);
 }
 let ok = 0, bad = 0;
-document.addEventListener('load', e => { const m = e.target; if (m.tagName !== 'IMG') return; came = performance.now(); if (!still.matches && came - (m.t || 0) > 60) m.classList.add('soft'); m.classList.add('in'); m.previousElementSibling?.remove(); if (!ok++) $('blocked').hidden = true; }, true);
-document.addEventListener('error', e => { const m = e.target; if (m.tagName !== 'IMG') return; const i = m.closest('li')?.i ?? openFilm; if (++bad > 5 && !ok) $('blocked').hidden = false; if (i < 0) return;
+document.addEventListener('load', e => { const m = e.target; if (m.tagName !== 'IMG') return; came = performance.now(); if (!still.matches && came - (m.t || 0) > 60) m.classList.add('soft'); m.classList.add('in'); if (m.previousElementSibling?.matches('.title,.face>b')) m.previousElementSibling.remove(); if (!ok++) $('blocked').hidden = true; }, true);
+document.addEventListener('error', e => { const m = e.target; if (m.tagName !== 'IMG' || !m.closest('.poster')) return; const i = m.closest('li')?.i ?? openFilm; if (++bad > 5 && !ok) $('blocked').hidden = false; if (i < 0) return;
   if (!m.again && IMG[i][0] === '=') { m.again = true; m.src = art(i, true); return; }
   // Wikipedia turns visitors away for a moment when they ask for a lot at once, so ask again a little later. Until then the card shows its title.
-  m.tries = (m.tries || 0) + 1; if (m.tries === 1) m.insertAdjacentHTML('beforebegin', titleCard(i));
+  m.removeAttribute('srcset'); m.tries = (m.tries || 0) + 1; if (m.tries === 1) m.insertAdjacentHTML('beforebegin', titleCard(i));
   if (m.tries < 4) setTimeout(() => { if (m.isConnected) m.src = art(i, true); }, 1500 * m.tries); else m.remove(); }, true);
 
-/* ---------- light, dock and scrolling ---------- */
-let lamp = 0, lit = '';
-function light() {
-  let best = '', most = -1;
-  for (const li of list.children) { const r = li.getBoundingClientRect(); if (r.bottom < 80 || r.top > innerHeight * .7) continue; const t = hexes(li.i); for (let k = 0; k < t.length; k += 3) { const v = [...t.slice(k, k + 3)].map(x => parseInt(x, 16)), s = Math.max(...v) - Math.min(...v); if (s > most) { most = s; best = t.slice(k, k + 3); } } }
-  if (!best || best === lit) return; lit = best;
-  const on = $('g' + lamp), next = $('g' + (lamp ^= 1)); next.style.setProperty('--c', '#' + best); next.classList.add('on'); on.classList.remove('on');
-}
+/* ---------- dock and scrolling ---------- */
 let turnY = 0;
 // Browsers send one scroll event per frame, just before drawing, so the cards are ready in the same frame.
 function onScroll() {
+  if (S.go || swiping()) return;
   const t = performance.now(), y = scrollY, dy = y - lastY; speed = Math.abs(dy) / Math.max(1, t - lastT); lastY = y; lastT = t;
   render();
   if (speed < 3) fetchPosters();
-  clearTimeout(settle); settle = setTimeout(() => { fetchPosters(); light(); }, 110);
+  clearTimeout(settle); settle = setTimeout(fetchPosters, 110);
   if (Math.sign(dy) !== Math.sign(y - turnY - dy)) turnY = y - dy;
-  const d = $('dock').classList, past = y > top0 - 150; d.toggle('stuck', past); if (!past) d.remove('tuck'); else if (y - turnY > 40) d.add('tuck'); else if (turnY - y > 24) d.remove('tuck');
+  const d = $('dock').classList, past = y > dock0; d.toggle('stuck', past); if (!past) d.remove('tuck'); else if (y - turnY > 40) d.add('tuck'); else if (turnY - y > 24) d.remove('tuck');
   $('up').classList.toggle('on', y > innerHeight * 2);
   if (!$('az').hidden) letterAt();
 }
@@ -417,6 +415,7 @@ function tags(used) {
   $('on').innerHTML = used.map(k => `<button type="button" data-k="${k}" aria-label="Remove filter: ${esc(LABEL[S[k]] || S[k])}"${old.includes(k + S[k]) ? ' style="animation:none"' : ''}>${S[k] === '?' ? NAMES[k] + ' not known' : esc(LABEL[S[k]] || S[k])}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>`).join('') + (used.length > 1 ? '<button class="all" type="button">Clear all</button>' : '');
 }
 function draw(move) {
+  if (S.go || swiping()) return save();   // Another screen is showing; place() draws the list when it comes back.
   const before = new Map; if (move && !still.matches) for (const li of list.children) { const r = li.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) before.set(li.i, r); }
   search(S.q); const mode = [S.view, S.q, via.size].join('|'); if (mode !== spell) { for (const [i, li] of made) if (spell) { li.querySelector('.name').innerHTML = mark(i); li.querySelector('.when').innerHTML = why(i); } spell = mode; }
   shown = pick(); list.classList.toggle('rows', S.view === 'list');
@@ -426,12 +425,13 @@ function draw(move) {
   movePill();
   $('count').innerHTML = `<strong>${num(counted)}</strong> ${S.lang && S.lang !== '?' ? esc(S.lang) + ' ' : ''}${n === 1 ? 'movie' : 'movies'}${f?.near && n ? `, closest to “${esc(S.q)}”` : ''}`; roll(n);
   const used = (S.lang && !chips.has(S.lang) ? ['lang'] : []).concat(ONLY.filter(k => S[k])), on = used.length;
-  for (const b of [$('filter'), $('bfilter')]) { b.querySelector('.n')?.remove(); if (on) b.insertAdjacentHTML('beforeend', `<span class="n">${on}</span>`); b.ariaLabel = on ? `Filters, ${on} on` : 'Filters'; }
+  { const b = $('filter'); b.querySelector('.n')?.remove(); if (on) b.insertAdjacentHTML('beforeend', `<span class="n">${on}</span>`); b.ariaLabel = on ? `Filters, ${on} on` : 'Filters'; }
   tags(used); faces();
-  $('sort').options[0].textContent = S.q ? 'Best match' : 'Best known'; $('sort').value = S.sort; $('sortname').textContent = $('bsort').lastElementChild.textContent = $('sort').selectedOptions[0].textContent; $('bsort').ariaLabel = 'Sort: ' + $('sortname').textContent;
+  $('sort').options[0].textContent = S.q ? 'Best match' : guess.on() ? 'For you' : 'Best known'; $('sort').value = S.sort; $('sortname').textContent = $('sort').selectedOptions[0].textContent;
   if ($('q').value.trim() !== S.q) $('q').value = S.q; $('wipe').classList.toggle('on', !!S.q);
   $('vgrid').setAttribute('aria-pressed', S.view === 'grid'); $('vrows').setAttribute('aria-pressed', S.view === 'list');
   $('none').hidden = !!n; $('nonetext').textContent = n ? '' : S.q ? `Nothing matches “${S.q}”${S.lang || on ? ' with these filters' : ''}. You can search by title, person, language, genre or subject, also together, like “Tamil thriller Anirudh”.` : 'Nothing matches these filters.';
+  $('rows').hidden = !!(S.q || S.lang || on || S.sort !== 'known');
   const az = (S.sort === 'az' || S.sort === 'za') && !S.q && n > 80; $('az').hidden = !az; document.body.classList.toggle('has-az', az); if (az) buildAz();
   measure(); const start = Math.max(0, top0 - $('dock').offsetHeight - 52); if (move && scrollY > start) scrollTo(0, start);
   render(true); fetchPosters(); document.documentElement.classList.remove('wait');
@@ -440,7 +440,7 @@ function draw(move) {
     if (p) { const dx = p.left - r.left, dy = p.top - r.top; if (dx || dy) li.animate([{transform: `translate(${dx}px,${dy}px)`}, {transform: 'none'}], {duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)'}); }
     else li.animate([{opacity: 0, transform: 'scale(.95)'}, {opacity: 1, transform: 'none'}], {duration: 260, easing: 'ease-out'});
   }
-  clearTimeout(settle); settle = setTimeout(light, 200); save();
+  save();
 }
 const hash = o => { const p = new URLSearchParams; for (const k in o) if (o[k] !== START[k]) p.set(k, o[k]); return p.size ? '#' + p : ''; };
 function save() { if (S.film || S.who) return; try { history.replaceState(null, '', hash(S) || location.pathname + location.search); } catch { links = false; /* Some previews do not allow it; only the shareable address is lost. */ } }
@@ -504,8 +504,8 @@ let cast = [];
 function fillFilm(i) {
   const tap = (k, a) => a.map(v => `<button class="link" type="button" data-go="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join(', '), last = [['Genre', tap('genre', names('genres', GI[i]))], ['Language', tap('lang', names('langs', LI[i]))]];
   film.style.cssText = tint(i);
-  film.innerHTML = `${CLOSE}<div class="film">${frame(i, `<img class="in" alt="Poster of ${esc(T[i])}" src="${esc(art(i))}">`)}<div><h2 id="ft">${esc(T[i])}</h2>${O[i] ? `<p class="orig">${esc(O[i])}</p>` : ''}<div class="story" aria-live="polite">${bones(4)}</div><dl>${lines([['Starring', bones(1)], ['Director', bones(1)], ...last])}</dl></div><section class="alike" aria-label="Similar films" hidden></section></div>`;
-  similar(i);
+  film.innerHTML = `${CLOSE}<div class="film"><div class="scene" aria-hidden="true">${IMDB[i] ? stillOf(i) : ''}</div>${frame(i, `<img class="in" alt="Poster of ${esc(T[i])}" src="${esc(IMG[i] && card(i))}">`)}<div><h2 id="ft">${esc(T[i])}</h2>${O[i] ? `<p class="orig">${esc(O[i])}</p>` : ''}<div class="story" aria-live="polite">${bones(4)}</div><dl>${lines([['Starring', bones(1)], ['Director', bones(1)], ...last])}</dl></div><div class="minebox">${mineBox(i)}</div><section class="talk" aria-label="Reviews" hidden></section><section class="alike" aria-label="Similar films" hidden></section></div>`;
+  similar(i); talk(i); setTimeout(() => { if (openFilm === i) sharpStill(film.querySelector('.scene .still')); }, 520);
   const tell = (text, from, edited) => { if (openFilm === i) film.querySelector('.story').innerHTML = `<p>${esc(text)}</p>${from ? `<a class="link soft" href="${esc(from)}" target="_blank" rel="noopener">${edited ? 'Adapted' : 'Text'} from Wikipedia</a>` : ''}`; };
   crew(i).catch(() => null).then(async c => {
     if (openFilm !== i) return; const [who = 0, ...rest] = c || [], [director, writer, story, music] = [0, 1, 2, 3].map(k => (rest[k] || []).map(person)); cast = (who || []).map(person);
@@ -518,7 +518,20 @@ function fillFilm(i) {
   });
   film.scrollTop = 0;
   // The light poster shows at once and the sharp one takes its place when it is here.
-  if (IMG[i] && !navigator.connection?.saveData) setTimeout(() => { if (openFilm !== i) return; const o = new Image; o.onload = () => { const m = openFilm === i && film.querySelector('.poster img'); if (m && o.naturalWidth > m.naturalWidth) m.src = o.src; }; o.src = art(i, true); }, 500);
+  if (IMG[i] && !navigator.connection?.saveData) setTimeout(() => sharpen(i), 500);
+}
+// The film catalogue sometimes holds another artwork in another size, and a poster must not change while it is looked at. So there the two are compared first.
+const seen = src => new Promise((ok, no) => { const m = new Image; m.crossOrigin = 'anonymous'; m.onload = () => ok(m); m.onerror = no; m.src = src; });
+const greys = m => { const c = document.createElement('canvas'); c.width = 16; c.height = 24; const x = c.getContext('2d'); x.drawImage(m, 0, 0, 16, 24); return x.getImageData(0, 0, 16, 24).data; };
+const samePicture = (a, b) => { const x = greys(a), y = greys(b); let d = 0; for (let k = 0; k < x.length; k++) d += Math.abs(x[k] - y[k]); return d / x.length < 9; };
+async function sharpen(i) {
+  const m = openFilm === i && film.querySelector('.poster img'); if (!m) return;
+  const src = art(i, film.querySelector('.poster').clientWidth * devicePixelRatio > 500 ? 2 : 1); if (src === m.src) return;
+  try {
+    let o; if ('+@'.includes(IMG[i])) { const now = await seen(m.src); o = await seen(src); if (!samePicture(now, o)) return; }
+    else { o = new Image; o.src = src; await o.decode(); }
+    if (openFilm === i && m.isConnected && o.naturalWidth > m.naturalWidth) { if (o.crossOrigin) m.crossOrigin = o.crossOrigin; m.src = o.src; }
+  } catch { }   // The light one stays.
 }
 // One person: who they are, and all of their films of 2026. Everybody lies in one of 256 files, found by their address.
 const commons = f => f[0] === '-' ? `https://upload.wikimedia.org/wikipedia/commons/${f[1]}/${f.slice(1)}` : `https://thumb.wikimedia.org/wikipedia/commons/thumb/${f[0]}/${f}/250px-${f.slice(3)}`;
@@ -541,7 +554,7 @@ function meet(at, tapped) {
 // Every film and every person opened gets its own address, so the phone's Back button returns to the one before.
 function step() { if (links) try { history.pushState({n: ++pushed, up: /[#&](film|who)=/.test(location.hash)}, '', hash(S)); } catch { location.hash = hash(S); } }
 // A tap on a genre or language lists all of its films. Back returns to where you were.
-function go(o) { openFilm = -1; openWho = ''; pushed = 0; S.film = S.who = ''; still.matches ? film.close() : shut(film); set({...NONE, q: '', sort: 'known', ...o}); }
+function go(o) { openFilm = -1; openWho = ''; pushed = 0; S.film = S.who = ''; still.matches ? film.close() : shut(film); const away = !!S.go; set({...NONE, q: '', sort: 'known', go: '', ...o}); if (away) place(); }
 const cardPoster = i => { const p = made.get(i)?.isConnected && made.get(i).querySelector('.poster'); if (!p) return null; const r = p.getBoundingClientRect(); return r.bottom > 60 && r.top < innerHeight ? p : null; };
 // The tapped poster itself grows into the big one, and shrinks back when closed. Browsers without this feature slide the sheet instead.
 // One poster at a time carries the name that links the two, also when a film is closed before it has finished opening.
@@ -572,19 +585,22 @@ function hide(quick) {
 function shut(d) { d.classList.remove('vt'); d.classList.add('off'); d.addEventListener('animationend', () => { d.classList.remove('off'); if (d !== film || openFilm < 0 && !openWho) d.close(); }, {once: true}); }
 // The X and Esc go back to the film or person before, and close the window when there is none. A tap beside it or a pull down closes it at once.
 const back = () => history.state?.up ? history.back() : hide();
+// A tap beside a window closes it. Selecting words inside and letting go outside is not a tap, and a window that is being written in stays.
+let pressed = null; document.addEventListener('pointerdown', e => { pressed = e.target; }, true);
+const beside = (e, d) => e.target === d && (pressed === d || !e.detail) && !d.querySelector('textarea');
 film.addEventListener('cancel', e => { e.preventDefault(); back(); }); panel.addEventListener('cancel', e => { e.preventDefault(); shut(panel); });
 film.addEventListener('click', e => {
   const g = e.target.closest('[data-go]'), a = e.target.closest('a[href^="#"]');
   if (a) { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); a.hash.startsWith('#who=') ? meet(a.hash.slice(5), true) : show(a.closest('li').i, true, a.querySelector('.poster')); }
   else if (e.target.closest('.more')) { const d = e.target.closest('dd'); d.innerHTML = `<ul class="cast">${cast.map(p => `<li>${link(p)}${p.as ? ` <span class="soft">${esc(p.as)}</span>` : ''}</li>`).join('')}</ul>`; d.querySelector('a').focus({preventScroll: true}); }
-  else if (g) go({[g.dataset.go]: g.dataset.v}); else if (e.target.closest('.x')) back(); else if (e.target === film) hide();
+  else if (g) go({[g.dataset.go]: g.dataset.v}); else if (e.target.closest('.x')) back(); else if (beside(e, film)) hide();
 });
 $('crowd').addEventListener('click', e => { const a = e.target.closest('a'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); meet(a.hash.slice(5), true); });
-panel.addEventListener('click', e => { if (e.target === panel || e.target.closest('.x,[data-shut]')) shut(panel); });
+panel.addEventListener('click', e => { if (beside(e, panel) || e.target.closest('.x,[data-shut]')) shut(panel); });
 // On a phone the sheet follows the finger down, and closes when it is pulled far or fast enough.
 for (const d of [film, panel]) {
   let y0 = null, dy = 0, t0 = 0;
-  d.addEventListener('touchstart', e => { y0 = !wide.matches && d.scrollTop <= 0 && e.touches.length === 1 && !e.target.closest('select,.alike ul') ? e.touches[0].clientY : null; dy = 0; t0 = e.timeStamp; }, {passive: true});
+  d.addEventListener('touchstart', e => { y0 = !wide.matches && d.scrollTop <= 0 && e.touches.length === 1 && !e.target.closest('select,textarea,input,.crop,.alike ul') ? e.touches[0].clientY : null; dy = 0; t0 = e.timeStamp; }, {passive: true});
   d.addEventListener('touchmove', e => { if (y0 === null) return; dy = e.touches[0].clientY - y0; if (dy <= 0 && !d.style.translate) { y0 = null; return; } e.preventDefault(); d.style.translate = `0 ${Math.max(0, dy)}px`; }, {passive: false});
   d.addEventListener('touchend', e => { if (y0 === null || !d.style.translate) return; y0 = null; const go = dy > 130 || dy > 30 && dy / (e.timeStamp - t0) > .6, h = d.offsetHeight;
     d.animate([{translate: `0 ${Math.max(0, dy)}px`}, {translate: go ? `0 ${h}px` : '0 0'}], {duration: go ? 200 : 320, easing: go ? 'ease-in' : 'cubic-bezier(.2,.8,.2,1)'}).onfinish = () => { if (go) d === film ? hide(true) : d.close(); }; if (!go) d.style.translate = ''; else setTimeout(() => d.style.translate = '', 210); });
@@ -610,19 +626,14 @@ function choice(k) {
 function fillFilters() {
   panel.innerHTML = `${CLOSE}<div class="panel"><h2 id="pt">Filters</h2><div class="fields"><div class="pair">${select('lang', 'All languages')}${select('country', 'All countries')}</div>${choice('genre')}${choice('poster')}</div><div class="acts foot">${Object.keys(NONE).some(k => S[k]) ? '<button class="go" id="clear" type="button">Clear</button>' : ''}<button class="go main" type="button" data-shut>${shown.length ? `Show ${num(shown.length)} ${shown.length === 1 ? 'movie' : 'movies'}` : 'No matches'}</button></div></div>`;
 }
-function fillSort() {
-  panel.innerHTML = `${CLOSE}<div class="panel"><h2 id="pt">Sort by</h2><div class="picks">${[...$('sort').options].map(o => `<button type="button" data-sort="${o.value}" aria-pressed="${S.sort === o.value}">${o.textContent}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`).join('')}</div></div>`;
-}
 const pop = () => { panel.classList.remove('off'); if (!panel.open) panel.showModal(); };
-for (const b of [$('filter'), $('bfilter')]) b.addEventListener('click', () => { fillFilters(); pop(); });
-$('bsort').addEventListener('click', () => { setTimeout(order, 60, 'az'); fillSort(); pop(); });
-$('bfind').addEventListener('click', () => { $('dock').classList.remove('tuck'); $('q').focus({preventScroll: true}); $('q').select(); });
+$('filter').addEventListener('click', () => { fillFilters(); pop(); });
 $('on').addEventListener('click', e => { const b = e.target.closest('button'); if (b) set(b.dataset.k ? {[b.dataset.k]: ''} : NONE); });
 panel.addEventListener('change', e => { const k = e.target.dataset.k; if (k) { set({[k]: e.target.value}); fillFilters(); panel.querySelector(`[data-k="${k}"]`).focus({preventScroll: true}); } });
 panel.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; const {k, v, sort} = b.dataset;
+  const b = e.target.closest('button'); if (!b) return; const {k, v} = b.dataset;
   if (k) { set({[k]: S[k] === v ? '' : v}); fillFilters(); panel.querySelector(`[data-k="${k}"][data-v="${v}"]`).focus({preventScroll: true}); }
-  else if (sort) { shut(panel); set({sort}); } else if (b.id === 'clear') { set(NONE); fillFilters(); }
+  else if (b.id === 'clear') { set(NONE); fillFilters(); }
 });
 $('csv').addEventListener('click', async () => { const b = $('csv'), t = b.textContent; if (b.disabled) return; b.disabled = true; b.textContent = 'Preparing the list'; await Promise.all([...new Set(shown.map(i => Math.floor(i / FEW)))].map(n => extra(`film/${n}.js`).catch(() => {}))); csv(); b.textContent = t; b.disabled = false; });
 function csv() {
@@ -656,12 +667,13 @@ $('reset').addEventListener('click', () => set({...NONE, q: ''}));
 $('up').addEventListener('click', () => scrollTo({top: 0, behavior: scrollY < innerHeight * 6 && !still.matches ? 'smooth' : 'auto'}));
 list.addEventListener('click', e => { const a = e.target.closest('a'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); show(a.closest('li').i, true); });
 addEventListener('scroll', onScroll, {passive: true});
-let width = innerWidth; addEventListener('resize', () => { if (innerWidth === width) return render(); width = innerWidth; const k = Math.max(0, Math.round((scrollY - top0) / rowH)) * cols, far = scrollY > top0; measure(); if (far) scrollTo(0, top0 + Math.floor(k / cols) * rowH); render(true); fetchPosters(); movePill(); });
+let width = innerWidth; addEventListener('resize', () => { if (S.go || swiping()) return; if (innerWidth === width) return render(); width = innerWidth; const k = Math.max(0, Math.round((scrollY - top0) / rowH)) * cols, far = scrollY > top0; measure(); if (far) scrollTo(0, top0 + Math.floor(k / cols) * rowH); render(true); fetchPosters(); movePill(); });
 function sync(first) {
   const next = {...START}; new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { if (k in next) next[k] = v; }); if (next.view !== 'list') next.view = 'grid';
-  const same = Object.keys(START).every(k => k === 'film' || k === 'who' || next[k] === S[k]), want = next.film; S = next;
+  const same = Object.keys(START).every(k => k === 'film' || k === 'who' || k === 'go' || next[k] === S[k]), want = next.film; if (S.go !== next.go) yAt[S.go] = scrollY; S = next;
   if (panel.open) panel.close();
   if (first || !same) { draw(!first); if (S.q && !ready(S.q)) reach(S.q).then(() => { asked = crowdOf = null; draw(); }); }
+  if (V.stage !== 'offline') place();
   if (leaving) { leaving = false; if (want || next.who) { S.film = S.who = ''; return save(); } }   // The first page was a shared link to a film or person: closing leaves that one too.
   pushed = (want || next.who) && history.state?.n || 0;
   if (!want && !next.who) { if (openFilm >= 0 || openWho) hide(); return; }
@@ -670,11 +682,16 @@ function sync(first) {
   if (i >= 0) show(i); else { S.film = ''; save(); }
 }
 addEventListener('hashchange', () => sync()); addEventListener('popstate', () => sync());
+/*SWIRL*/
+/*GUESS*/
+/*VOTE*/
 done.known = Array.from({length: N}, (_, i) => i); counted = N;
 buildChips(); sync(true);
 // The first cards came with the page, so their posters may have failed or stalled before this script was listening.
 for (const li of list.children) { const m = li.querySelector('img[src]'); if (m) m.complete && !m.naturalWidth ? m.dispatchEvent(new Event('error')) : race(m, li.i); }
 // The search index is built in the gaps between frames, so the first search is instant and scrolling never waits for it.
 const idle = window.requestIdleCallback || (f => setTimeout(() => { const t = performance.now(); f({timeRemaining: () => 8 - performance.now() + t}); }, 50));
-const slice = d => { if (IX) return; file(() => d.timeRemaining() > 2); idle(filedTo < N ? slice : index); }; idle(slice);
+const slice = d => { if (IX) return; file(() => d.timeRemaining() > 2); idle(filedTo < N ? slice : index); }; opening.ended.then(() => idle(slice));
+// The opening waits until it is known who is here, so the right screen is behind the title.
+opening.play(begin().catch(e => console.error(e)));
 }

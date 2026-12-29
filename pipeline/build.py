@@ -1,5 +1,5 @@
 """Merge every cached source into data/movies.db (SQLite) and site/index.html (the files in web/ with the data put inside them)."""
-import sys, json, re, html, difflib, sqlite3, datetime, pathlib, unicodedata, collections, urllib.parse
+import sys, json, re, html, shutil, difflib, sqlite3, datetime, pathlib, unicodedata, collections, urllib.parse
 sys.path.insert(0, str(pathlib.Path(__file__).parent)); sys.stdout.reconfigure(encoding="utf8")
 import lists, credits, people as crew
 ROOT = pathlib.Path(__file__).parent.parent; C = ROOT / "data" / "cache"; TODAY = datetime.date.today().isoformat(); YEAR = "2026"
@@ -272,7 +272,8 @@ for f in films:
         f["original"], f["title"] = f.title, tidy_title(m["name"].title() if m["name"].isupper() else m["name"]); notes["English title from the film catalogue"] += 1
     if not f.genre and (g := genres(m.get("genre") or [])): f["genre"] = g; notes["genre from the film catalogue"] += 1
     if spoken(m) and (f.assumed or not f.langs): f["langs"] = spoken(m); f["assumed"] = 0; notes["language from the film catalogue"] += 1
-looks = collections.Counter(p["look"] for p in PICS.values() if "look" in p); claims = collections.defaultdict(list)
+looks = collections.Counter((p["look"], p["colour"]) for p in PICS.values() if "look" in p);   # The colours too, or two nearly black posters would count as one picture.
+claims = collections.defaultdict(list)
 for f in films:
     if (m := MATCH.get(f.lookup)) and not m["no"] or f.imdb: claims[f.imdb or m["imdb"]].append(f)
 for tt, group in claims.items():
@@ -282,9 +283,10 @@ for tt, group in claims.items():
         if f.director and (MATCH.get(f.lookup) or {}).get("director") or people(f.director) & people(keep.director): merge(keep, f, "same film under two titles, found by its IMDb number")
         else: notes["number left out, two films claim it"] += 1
     keep["imdb"] = tt; p = PICS.get(tt, {})
-    if keep.poster or "at" not in p or tt in FIX["not_a_poster"]: continue
-    if looks[p["look"]] > 1: notes["poster left out, same picture on several films"] += 1; continue
-    keep["poster"], keep["ratio"], keep["width"], keep["tint"] = f"https://{p['at']}.metahub.space/poster/medium/{tt}/img", p["size"][0] / p["size"][1], p["size"][0], p["colour"]; notes["posters from the film catalogue"] += 1
+    small = keep.poster.startswith(("https://upload.wikimedia.org/", "https://thumb.wikimedia.org/"))   # Those are about 260 px wide, so a sharper one takes their place.
+    if keep.poster and not small or "at" not in p or tt in FIX["not_a_poster"]: continue
+    if looks[p["look"], p["colour"]] > 1: notes["poster left out, same picture on several films"] += 1; continue
+    keep["poster"], keep["ratio"], keep["width"], keep["tint"] = f"https://{p['at']}.metahub.space/poster/medium/{tt}/img", p["size"][0] / p["size"][1], p["size"][0], p["colour"]; notes["sharper poster than Wikipedia's" if small else "posters from the film catalogue"] += 1
 films = [f for f in films if id(f) not in gone]
 MORE = load("credits.json") if (C / "credits.json").exists() else {}   # The catalogue's full entry for each film, from fetch_credits.py.
 for f in films:
@@ -332,7 +334,7 @@ PAGE = load("page_posters.json"); shown = collections.Counter(p.get("look") for 
 for f in films:
     p = PAGE.get(f.slug, {})
     if f.poster or f.no_picture or "url" not in p or shown[p["look"]] > 1 or f.slug in FIX["not_a_poster"]: continue
-    f["poster"], f["ratio"], f["width"], f["tint"] = p["url"], p["size"][0] / p["size"][1], p["size"][0], p["colour"]; notes["posters from Moviebuff and Sacnilk"] += 1
+    f["poster"], f["ratio"], f["width"], f["tint"] = p["url"].replace("?w=300", "?w=500"), p["size"][0] / p["size"][1], p["size"][0], p["colour"]; notes["posters from Moviebuff and Sacnilk"] += 1
 INDIA = load("india.json"); PEOPLE = crew.read()
 for f in films:
     if f.slug in FIX["right_director"]: f["director"] = FIX["right_director"][f.slug]; f["people"] = [x for x in f.people if x[0] != "director"]   # The list names somebody else.
@@ -386,7 +388,7 @@ def shorten(url, name): return url if "~" in url or not name else url.replace(na
 def has_copy(f):
     """Wikipedia makes a 250px copy that is about a third of the size. Copies of PNG files are often larger than the file itself, so those are left alone."""
     return f.width > 250 and f.poster.startswith(BASE) and bool(re.search(r"\.(?:jpe?g|webp)$", f.poster, re.I)) and "~" not in f.poster
-def light(f): return re.sub(r"^https://upload(\.wikimedia\.org/wikipedia/[\w-]+)/(\w/\w\w)/(.+)$", r"https://thumb\1/thumb/\2/\3/250px-\3", f.poster) if has_copy(f) else f.poster.replace("/poster/medium/", "/poster/small/")
+def light(f): return re.sub(r"^https://upload(\.wikimedia\.org/wikipedia/[\w-]+)/(\w/\w\w)/(.+)$", r"https://thumb\1/thumb/\2/\3/250px-\3", f.poster) if has_copy(f) else f.poster.replace("/poster/medium/", "/poster/small/").replace("?w=500", "?w=300")
 def poster_code(f):
     """en/90/~_poster.jpg stands for .../wikipedia/en/9/90/<title>_poster.jpg. A leading = means a 250px copy exists, ! that only a 330px copy is known. web/app.js turns it back."""
     if not f.poster: return ""
@@ -408,22 +410,34 @@ short = lambda d: "" if not d else "0" if len(d) == 4 else d[5:].replace("-", ""
 web = lambda n: (ROOT / "web" / n).read_text(encoding="utf8")
 FIELDS = dict(t=lambda f: f.title, o=lambda f: f.original, d=lambda f: short(f.date), p=lambda f: f.credited, l=lambda f: ",".join(at["langs"][v] for v in f.langs), c=lambda f: ",".join(at["countries"][v] for v in f.countries), g=lambda f: ",".join(at["genre"][v] for v in f.genre),
     i=poster_code, h=lambda f: tint(f) + ("!" if f.poster and not fits(f) else ""), w=wiki_code, m=lambda f: f.imdb.removeprefix("tt"), s=lambda f: f.link)
-data = dict(langs=ix["langs"], countries=ix["countries"], genres=ix["genre"], stamp=publish.stamp([f.slug for f in page_rows], TASTE, PEOPLE, publish.senses()), **{k: "\n".join(re.sub(r"\s+", " ", v(f)) for f in page_rows) for k, v in FIELDS.items()})
+data = dict(langs=ix["langs"], countries=ix["countries"], genres=ix["genre"], stamp=publish.stamp([f.slug for f in page_rows], TASTE, PEOPLE, publish.senses(), publish.guesses()), **{k: "\n".join(re.sub(r"\s+", " ", v(f)) for f in page_rows) for k, v in FIELDS.items()})
 esc = lambda s: html.escape(s, quote=True)
+def sharp(f):
+    """Lets the browser take the 500px copy where the screen can show it, as card() in web/app.js does."""
+    return f' srcset="{esc(light(f))} 300w, {esc(f.poster)} 500w" sizes="(min-width:560px) 180px, 46vw"' if re.search(r"/poster/medium/|\?w=500$", f.poster) else ""
 def first_card(i, f):
     """The same markup as inside() in web/app.js, so the first posters show before any script has run."""
     c = hexes(tint(f)); kind = " · ".join(filter(None, (", ".join(f.langs), ", ".join(f.genre[:2]))))
-    return f'''<li data-i="{i}"><a class="card" href="#film={esc(f.slug)}"><span class="poster{"" if fits(f) else " fit"}" style="{f"--a:#{c[:3]};--b:color-mix(in srgb,#{c[:3]},#{c[3:]});--c:#{c[3:]}" if c else ""}"><img class="in" alt="" src="{esc(light(f))}" fetchpriority="{"high" if i < 4 else "auto"}"></span><span class="text"><span class="name">{esc(f.title)}</span><span class="when">{esc(kind)}</span></span></a></li>'''
-page = web("page.html").replace("/*STYLES*/", web("styles.css")).replace("/*SCRIPT*/", web("app.js"))
+    return f'''<li data-i="{i}"><a class="card" href="#film={esc(f.slug)}"><span class="poster{"" if fits(f) else " fit"}" style="{f"--a:#{c[:3]};--b:color-mix(in srgb,#{c[:3]},#{c[3:]});--c:#{c[3:]}" if c else ""}"><img class="in" alt="" src="{esc(light(f))}"{sharp(f)} fetchpriority="{"high" if i < 4 else "auto"}"></span><span class="text"><span class="name">{esc(f.title)}</span><span class="when">{esc(kind)}</span></span></a></li>'''
+DRAWN = json.loads(web("opening.json"))
+def mark(name, *parts):
+    """The club's name and the title as shapes, for the header and wherever the opening can't play. A second part, the year, may have its own colour."""
+    all_ = [c for p in parts for l in p for c in l]; xs, ys = [v for c in all_ for v in c[::2]], [v for c in all_ for v in c[1::2]]; top = max(ys)
+    draw = lambda p: "".join("M" + " ".join(f"{x - min(xs)} {top - y}" for x, y in zip(c[::2], c[1::2])) + "z" for l in p for c in l)
+    SHAPE[name] = f"{max(xs) - min(xs)}/{top - min(ys)}"
+    return f'<symbol id="m-{name}" viewBox="0 0 {max(xs) - min(xs)} {top - min(ys)}">' + "".join(f'<path{" style=\"fill:var(--late,currentColor)\"" if k else ""} d="{draw(p)}"/>' for k, p in enumerate(parts)) + '</symbol>'
+SHAPE = {}; MARKS = mark("club", DRAWN["club"]) + mark("title", DRAWN["title"][:7], DRAWN["title"][7:])
+page = web("page.html").replace("/*STYLES*/", web("styles.css")).replace("/*OPENING*/", web("opening.js").replace("/*LETTERS*/", json.dumps(DRAWN, separators=(",", ":")))).replace("/*SCRIPT*/", web("app.js").replace("/*SWIRL*/", web("swirl.js")).replace("/*GUESS*/", web("guess.js")).replace("/*VOTE*/", web("vote.js"))).replace("<!--MARKS-->", MARKS).replace("--nav:0px", f"--nav:0px;--club:{SHAPE['club']};--title:{SHAPE['title']}")
 # Comments and indentation are for whoever edits these files, not for visitors.
 bare = lambda t: "\n".join(x for x in (y.strip() for y in t.splitlines()) if x and not x.startswith("//") and not (x.startswith("/*") and x.endswith("*/") and x != "/*MOVIE DATA*/"))
 page = bare(page)
-parts = {"/*MOVIE DATA*/": "window.FILMS=" + json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", " "), "<!--FIRST-->": "".join(first_card(i, f) for i, f in enumerate(page_rows[:8])), "/*GLOW*/": "#" + (hexes(tint(page_rows[0]))[3:] or "633"),
+parts = {"/*MOVIE DATA*/": "window.FILMS=" + json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", " "), "<!--FIRST-->": "".join(first_card(i, f) for i, f in enumerate(page_rows[:8])),
 }
 for k in parts: assert page.count(k) == 1, k
 # The data goes inside the page, so index.html works on its own, wherever it is opened or hosted.
 (ROOT / "site" / "index.html").write_text(re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], page), encoding="utf8", newline="\n")
-publish.site(TASTE, [f.slug for f in page_rows]); crew.site(PEOPLE, [f.slug for f in page_rows], {f.slug: f.langs for f in page_rows})
+shutil.rmtree(ROOT / "site" / "assets", ignore_errors=True); shutil.copytree(ROOT / "web" / "assets", ROOT / "site" / "assets")   # Pictures and the title font.
+publish.site(TASTE, [f.slug for f in page_rows]); publish.watch([f.slug for f in page_rows]); crew.site(PEOPLE, [f.slug for f in page_rows], {f.slug: f.langs for f in page_rows})
 
 print("movies", len(films), "| posters", sum(bool(f.poster) for f in films), "|", dict(collections.Counter(f.status for f in films)))
 by_hand = {"synopses.json": PEOPLE["texts"], "details.json": credits.DETAILS, "fixes.json, short_films": FIX["short_films"], "names.json": {m[1] for k in credits.SPELT if (m := re.match(r"([a-z0-9-]+): ", k))}}

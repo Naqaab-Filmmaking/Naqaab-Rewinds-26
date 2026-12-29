@@ -4,15 +4,20 @@ import { createServer } from "node:http";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { handle } from "./app.js";
+import { rpc } from "./db.js";
 import { readFilms } from "./films.js";
 import { fillLocal, openLocal } from "./local.js";
+import { readMembers } from "./members.js";
 
 const ROOT = path.resolve(import.meta.dirname, ".."), SITE = path.join(ROOT, "site"), PORT = 8027;
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".webp": "image/webp", ".woff": "font/woff" };
 await mkdir(path.join(ROOT, ".private"), { recursive: true });
 const db = await openLocal(path.join(ROOT, ".private", "dev-db"));
 await fillLocal(db, readFilms());
 await db.query("update settings set opens_at = now() - interval '1 day', closes_at = now() + interval '30 days'");
+
+const members = await readFile(path.join(ROOT, ".private", "members.csv"), "utf8").then(readMembers, () => []);
+if (members.length) await rpc("set_members", { members });
 
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);

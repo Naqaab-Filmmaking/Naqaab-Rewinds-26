@@ -51,4 +51,5 @@ SELECT similar_title, likeness, because FROM similar_titles WHERE title = 'Proje
 | The film catalogue | `posters.json`, `poster_images.json`, `texts.json`, `credits.json` |
 | Other sources of stories and credits | `plots.json`, `sources.json`, `india.json`, `moviebuff.json` |
 | Pictures | `colors.json` (poster colours), `photos.json` (photographers and licences) |
+| Wikipedia's most-read articles in India, every third day of 2026 | `views.json`, from `pipeline/views.py` |
 | Notes between the steps | `report.json` (all films as last built), `need_infobox.json` |
