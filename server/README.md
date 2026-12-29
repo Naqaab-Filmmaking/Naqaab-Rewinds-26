@@ -23,7 +23,7 @@ For the admin panel on this computer, put `{"member": "NQ0001", "name": "Asha"}`
 
 ## Put it live
 
-1. The Supabase project (not the Naqaab website's one) is in **Tokyo**. `vercel.json` runs the API there too (`hnd1`), because one request asks the database several times. If the project ever moves, change `regions` with it.
+1. The Supabase project (not the Naqaab website's one) is in **Mumbai** (`ap-south-1`). `vercel.json` runs the API there too (`bom1`), because one request asks the database several times. If the project ever moves, change `regions` with it.
 2. `npx supabase login`, then `npx supabase link --project-ref <the project's ref>`.
 3. `npm run seed`, then `npx supabase db push --remote --include-seed`. Without `--remote` it only looks for a database on this computer. This makes the tables and loads the films.
 4. Copy `.env.example` to `.env.local` and fill in the address and the secret key. That file never goes into git. Then `npm run admin members <member list as CSV>` and `npm run admin status`.

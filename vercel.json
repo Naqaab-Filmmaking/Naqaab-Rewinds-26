@@ -4,7 +4,7 @@
   "buildCommand": "",
   "outputDirectory": "site",
   "regions": [
-    "hnd1"
+    "bom1"
   ],
   "headers": [
     {
