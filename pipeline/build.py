@@ -1,7 +1,7 @@
 """Merge every cached source into data/movies.db (SQLite) and site/index.html (the files in web/ with the data put inside them)."""
 import sys, json, re, base64, hashlib, html, shutil, difflib, sqlite3, datetime, pathlib, unicodedata, collections, urllib.parse
 sys.path.insert(0, str(pathlib.Path(__file__).parent)); sys.stdout.reconfigure(encoding="utf8")
-import admin, lists, credits, people as crew
+import lists, credits, people as crew
 ROOT = pathlib.Path(__file__).parent.parent; C = ROOT / "data" / "cache"; TODAY = datetime.date.today().isoformat(); YEAR = "2026"
 load = lambda n: json.loads((C / n).read_text(encoding="utf8")) if (C / n).exists() else {}
 
@@ -414,6 +414,7 @@ FIELDS = dict(t=lambda f: f.title, o=lambda f: f.original, d=lambda f: short(f.d
 WRITERS = [(ROOT / p).read_text(encoding="utf8") for p in ("pipeline/people.py", "taste/publish.py", "taste/guess.py")]   # Browsers keep the small files for a year, so a change in how they are written needs a new stamp too.
 data = dict(langs=ix["langs"], countries=ix["countries"], genres=ix["genre"], stamp=publish.stamp([f.slug for f in page_rows], TASTE, PEOPLE, publish.senses(), publish.guesses(), WRITERS), **{k: "\n".join(re.sub(r"\s+", " ", v(f)) for f in page_rows) for k, v in FIELDS.items()})
 OURS = {p.stem for p in (ROOT / "web" / "assets" / "own").glob("*.webp")}; data["own"] = [i for i, f in enumerate(page_rows) if {f.slug, f.slug + "-p"} <= OURS]   # Films whose still and poster are here as well (pipeline/wall.py).
+data["wide"] = [i for i, f in enumerate(page_rows) if f.slug in OURS and f.slug + "-p" not in OURS]   # And those with only a still.
 esc = lambda s: html.escape(s, quote=True)
 def sharp(f):
     """Lets the browser take the 500px copy where the screen can show it, as card() in web/app.js does."""
@@ -445,7 +446,7 @@ for k in parts: assert page.count(k) == 1, k
 # The data goes inside the page, so index.html works on its own, wherever it is opened or hosted.
 (ROOT / "site" / "index.html").write_text(guard(re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], page)), encoding="utf8", newline="\n")
 shutil.rmtree(ROOT / "site" / "assets", ignore_errors=True); shutil.copytree(ROOT / "web" / "assets", ROOT / "site" / "assets")   # Pictures and the title font.
-admin.site(); publish.site(TASTE, [f.slug for f in page_rows]); publish.watch([f.slug for f in page_rows]); crew.site(PEOPLE, [f.slug for f in page_rows], {f.slug: f.langs for f in page_rows})
+shutil.copyfile(ROOT / "web" / "404.html", ROOT / "site" / "404.html"); publish.site(TASTE, [f.slug for f in page_rows]); publish.watch([f.slug for f in page_rows]); crew.site(PEOPLE, [f.slug for f in page_rows], {f.slug: f.langs for f in page_rows})
 
 print("movies", len(films), "| posters", sum(bool(f.poster) for f in films), "|", dict(collections.Counter(f.status for f in films)))
 by_hand = {"synopses.json": PEOPLE["texts"], "details.json": credits.DETAILS, "fixes.json, short_films": FIX["short_films"], "names.json": {m[1] for k in credits.SPELT if (m := re.match(r"([a-z0-9-]+): ", k))}}

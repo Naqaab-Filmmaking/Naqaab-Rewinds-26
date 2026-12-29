@@ -1,6 +1,8 @@
 // Every address under /api/admin. The database checks the session and the role again for each of them (supabase/migrations/…_admin.sql).
 // Everything is asked for with POST, so no name or email ever ends up in an address, and with it in somebody's log.
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 import { rpc, Stop } from "./db.js";
 import { hash, ID, isGmail, LEARNER, limit, line, must, reply, SLUG, text } from "./app.js";
@@ -12,8 +14,22 @@ export const lockWord = async (word, salt = randomBytes(16).toString("base64url"
 const sameWord = async (word, kept) => { const a = Buffer.from(await lockWord(word, kept.split(".")[0])), b = Buffer.from(kept); return a.length === b.length && timingSafeEqual(a, b); };
 const NOBODY = `${"x".repeat(22)}.${"x".repeat(43)}`;   // compared when there is no such admin, so both answers take equally long
 
-const key = (request) => { const t = /(?:^|;\s*)rewind-admin=([\w-]{43})(?:;|$)/.exec(request.headers.get("cookie") ?? "")?.[1]; return t ? hash(t) : null; };
-const cookie = (value, age, request) => `${COOKIE}=${value}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
+const KEY = "rewind-key", KEY_DAYS = 180;   // the key says that this browser belongs to an admin. It opens the page, never the panel
+const token = (request, name) => new RegExp(`(?:^|;\\s*)${name}=([\\w-]{43})(?:;|$)`).exec(request.headers.get("cookie") ?? "")?.[1], hashed = (t) => (t ? hash(t) : null), key = (request) => hashed(token(request, COOKIE));
+const safe = (request) => (new URL(request.url).protocol === "https:" ? "; Secure" : "");
+const cookie = (value, age, request) => `${COOKIE}=${value}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${safe(request)}`;
+const keyCookie = (value, request) => `${KEY}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${KEY_DAYS * 86400}${safe(request)}`;
+/** Does this browser belong to an admin? If not, everything here answers as if it did not exist. */
+async function known(request) {
+  const k = hashed(token(request, KEY)), visitor = hashed(token(request, "rewind"));
+  return !!(k || visitor) && (await rpc("adm_reach", { key: k, visitor })).in === true;
+}
+const nothing = () => new Stop(404, "There is nothing here.");
+/** Signs in: the session, and the key for the next time. */
+async function inside(request, session) {
+  const k = randomBytes(32).toString("base64url"); await rpc("adm_keep", { session: hash(session), key: hash(k), was: hashed(token(request, KEY)) });   // always a new one, so nobody can plant theirs
+  return { body: { in: true }, cookies: [cookie(session, HOURS * 3600, request), keyCookie(k, request)] };
+}
 const isWord = (s) => typeof s === "string" && s.length <= 200;
 const COMMON = /^(.)\1+$|password|rewind|naqaab|manipal|qwerty|12345|letmein|welcome|admin/i;
 function newWord(word) {
@@ -48,10 +64,17 @@ const DOOR = {
     await limit(`admin-in:${who}:${from}`, 6, 900, "Too many tries. Wait 15 minutes.");
     await limit(`admin-all:${who}`, 300, 3600, "Too many tries. Wait an hour.");
     must(isWord(form.password) && form.password && /@/.test(mail), "Enter your email and your password.");
-    const door = await rpc("adm_door", { email: mail }), right = await sameWord(form.password, door?.password ?? NOBODY), token = randomBytes(32).toString("base64url");
-    const { in: inside } = door ? await rpc("adm_enter", { admin: door.id, proof: right ? door.password : "", session: hash(token) }) : {};
-    if (!inside) throw new Stop(403, "The email or the password is not right.");
-    return { body: { in: true }, headers: { "Set-Cookie": cookie(token, HOURS * 3600, request) } };
+    const door = await rpc("adm_door", { email: mail }), right = await sameWord(form.password, door?.password ?? NOBODY), session = randomBytes(32).toString("base64url");
+    const { in: good } = door ? await rpc("adm_enter", { admin: door.id, proof: right ? door.password : "", session: hash(session) }) : {};
+    if (!good) throw new Stop(403, "The email or the password is not right.");
+    return inside(request, session);
+  },
+  // The first time: a good link gives this browser its key.
+  async knock(request, form) {
+    await limit(`admin-link:${hash(request.headers.get("x-real-ip") ?? "local").slice(0, 24)}`, 30, 900);
+    const k = randomBytes(32).toString("base64url");
+    if (typeof form.code !== "string" || !/^[\w-]{43}$/.test(form.code) || !(await rpc("adm_knock", { invite: hash(form.code), key: hash(k) })).in) throw nothing();
+    return { body: { in: true }, cookies: [keyCookie(k, request)] };
   },
   async invited(request, form) {
     await limit(`admin-link:${hash(request.headers.get("x-real-ip") ?? "local").slice(0, 24)}`, 30, 900);
@@ -62,9 +85,9 @@ const DOOR = {
   },
   async welcome(request, form) {
     await DOOR.invited(request, form);
-    const token = randomBytes(32).toString("base64url");
-    await rpc("adm_welcome", { invite: hash(form.code), password: await newWord(form.password), session: hash(token) });
-    return { body: { in: true }, headers: { "Set-Cookie": cookie(token, HOURS * 3600, request) } };
+    const session = randomBytes(32).toString("base64url");
+    await rpc("adm_welcome", { invite: hash(form.code), password: await newWord(form.password), session: hash(session) });
+    return inside(request, session);
   },
   async signout(request) {
     const session = key(request);
@@ -76,10 +99,12 @@ const DOOR = {
 // After it. Each gets the session and the form, and answers with what the database says.
 const ROOMS = {
   me: async (session) => ({ ...(await rpc("adm_me", { session })), colleges: COLLEGES, years: YEARS, mit: MIT }),
-  async password(session, form) {
+  // Every other browser is signed out and loses its key.
+  async password(session, form, request) {
     await sure(session, { password: form.old });
     const { password: proof } = await rpc("adm_lock", { session });
-    return rpc("adm_password", { session, proof, password: await newWord(form.password) });
+    const done = await rpc("adm_password", { session, proof, password: await newWord(form.password) });
+    await rpc("adm_keep", { session, key: hashed(token(request, KEY)), only: true }); return done;
   },
   overview: plain("adm_overview"), checks: plain("adm_checks"), members: plain("adm_members"), results: plain("adm_results"), admins: plain("adm_admins"),
   log: plain("adm_log", list),
@@ -143,10 +168,21 @@ const ROOMS = {
 
 export const handleAdmin = (request) => reply(request, async (form) => {
   const name = new URL(request.url).pathname.replace(/^\/api\/admin\//, "");
-  if (request.method !== "POST" || !(has(DOOR, name) || has(ROOMS, name))) throw new Stop(404, "There is nothing here.");
+  if (request.method !== "POST" || !(has(DOOR, name) || has(ROOMS, name))) throw nothing();
+  const session = key(request);
+  if (has(DOOR, name) ? name !== "knock" && !(await known(request)) : !session && !(await known(request))) throw nothing();
   const body = await form();
   if (has(DOOR, name)) return DOOR[name](request, body);
-  const session = key(request); if (!session) throw new Stop(401, "Sign in first.");
-  await limit(`admin:${session.slice(0, 24)}`, 400, 60);
-  return { body: await ROOMS[name](session, body) };
+  if (!session) throw new Stop(401, "Sign in first.");
+  try { await limit(`admin:${session.slice(0, 24)}`, 400, 60); return { body: await ROOMS[name](session, body, request) }; }
+  catch (e) { throw e.status === 401 && !(await known(request)) ? nothing() : e; }
 });
+
+/** /admin itself. It is not one of the site's files, because those are there for everybody. */
+const WEB = path.join(import.meta.dirname, "..", "web"), PAGE = { admin: ["index.html", "text/html"], "admin.css": ["admin.css", "text/css"], "admin.js": ["admin.js", "text/javascript"] };
+export async function handlePage(request) {
+  const url = new URL(request.url), name = url.searchParams.get("file") ?? (url.pathname.replace(/\/$/, "").split("/").pop() || "admin"), file = has(PAGE, name) ? PAGE[name] : name === "door" ? PAGE.admin : null;
+  let open = false; try { open = !!file && (await known(request)); } catch (e) { console.error(e); }   // When in doubt it stays shut.
+  const [from, type] = open ? [path.join(WEB, "admin", file[0]), file[1]] : [path.join(WEB, "404.html"), "text/html"];
+  return new Response(await readFile(from), { status: open ? 200 : 404, headers: { "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex, nofollow" } });
+}

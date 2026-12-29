@@ -6,7 +6,7 @@
 |---|---|---|
 | 1. Films | `fetch_lists.py`, `fetch_category.py`, `fetch_extra.py`, `fetch_infobox.py`, `fetch_wikidata.py` | Which films there are, with dates, languages and Wikipedia posters |
 | 2. Posters | `fetch_posters.py`, `colors.py` | Posters Wikipedia does not have, and each poster's colours |
-| 2b. Pictures | `pictures.py` | Up to nine stills from the trailers of the best-known films, without black frames, repeats or title cards where it can tell. Run `python pipeline/pictures.py 2500` now and then |
+| 2b. Pictures | `pictures.py` | Up to nine stills from the trailers of the best-known films, without black frames, repeats or title cards where it can tell. On Windows it also reads the words in them (`words.ps1`) and keeps up to three clean ones per film, without titles, logos or subtitles, for the banner. Run `python pipeline/pictures.py 2500` now and then, then `python pipeline/wall.py` |
 | 3. Stories | `fetch_texts.py` | What each film is about |
 | 4. Credits | `fetch_credits.py` | Who made each film and plays in it, and who those people are |
 | 5. People | `credits.py` | One entry per person, however many sources name them |

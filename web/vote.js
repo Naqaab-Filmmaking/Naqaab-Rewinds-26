@@ -116,8 +116,22 @@ let skipped = new Set(keep.get('rewind-unseen') || []); const DK = {now: -1, lin
 const wideArt = (i, big) => IMDB[i] ? `https://images.metahub.space/background/${big ? 'medium' : 'small'}/tt${IMDB[i]}/img` : '', roomy = () => { const c = navigator.connection; return !c?.saveData && !(c?.downlink < 2); };
 // The light still shows first and the sharp one fades in over it. A film without a still shows its poster.
 // For the best-known films the light one is our own copy, see OWN in app.js.
-const stillOf = i => `<span class="still" data-i="${i}" style="${tint(i)}"><img alt="" decoding="async" src="${esc(OWN.has(i) ? ownArt(i) : wideArt(i) || art(i, true))}"></span>`;
+const stillOf = i => `<span class="still" data-i="${i}" style="${tint(i)}"><img alt="" decoding="async" src="${esc(WIDE.has(i) ? ownArt(i) : wideArt(i) || art(i, true))}"></span>`;
 function sharpStill(box) { const i = +box?.dataset.i; if (!box || box.sharp || !IMDB[i] || !roomy()) return; box.sharp = true; const m = new Image; m.alt = ''; m.decoding = 'async'; m.src = wideArt(i, true); m.decode().then(() => { if (!box.isConnected || box.classList.contains('poor')) return; m.className = 'in'; box.append(m); play(m, [{opacity: 0}, {opacity: 1}], {duration: 500, easing: 'linear'}); }, () => {}); }
+// A still from the trailer, without the black bars that some have: the picture is a little larger than its frame.
+const trailer = (i, s) => { const [v, n] = s.split(','); return `<span class="still" data-i="${i}" style="${tint(i)}"><img alt="" decoding="async" src="https://i.ytimg.com/vi/${v}/maxres${n[0]}.jpg"${+n.slice(1) ? ` style="transform:scale(${(1 / (1 - .02 * n.slice(1)) + .01).toFixed(3)})"` : ''}></span>`; };
+// The pictures behind a banner take turns. "all" holds what comes: a film, or a film and a still from its trailer. The next one is ready before it shows, and nothing changes while nobody looks.
+function turns(art1, all, ms = 6500) {
+  clearInterval(art1.turn); if (still.matches || navigator.connection?.saveData || all.length < 2) return; let at = 0, busy1 = false;
+  const run = art1.turn = setInterval(async () => {
+    if (!art1.isConnected || all.length < 2) return clearInterval(run); if (busy1 || document.hidden || film.open || panel.open || scrollY > innerHeight * .6 || art1.querySelector('.gone')) return;
+    busy1 = true; const k = (at + 1) % all.length, [i, s] = all[k], t = document.createElement('div'); t.innerHTML = s ? trailer(i, s) : stillOf(i); const n = t.firstChild; n.sharp = !!s;
+    try { await n.firstChild.decode(); } catch { all.splice(k, 1); if (k <= at) at--; busy1 = false; return; } busy1 = false; if (art1.turn !== run || !art1.isConnected || art1.querySelector('.gone')) return;
+    const was = art1.querySelector('.still:last-of-type'); at = k; art1.append(n); if (wide.matches) sharpStill(n); if (+was?.dataset.i !== i) art1.parentNode.style.cssText = tint(i);
+    play(n, [{opacity: 0, transform: 'scale(1.05)'}, {opacity: 1, transform: 'none'}], {duration: 1800}); setTimeout(() => { if (n.isConnected && was !== n) was?.remove(); }, 1850);
+  }, ms);
+}
+const known1 = art1 => wallList().then(on => { if (art1?.isConnected) { const i = +art1.firstElementChild.dataset.i; turns(art1, [i, ...on.filter(x => WIDE.has(x) && x !== i).slice(0, 9)].map(i => [i])); } }, () => {});
 document.addEventListener('error', e => { const m = e.target, b = m.parentNode; if (m.tagName !== 'IMG') return; if (b?.classList?.contains('pic')) { e.stopImmediatePropagation(); return m.remove(); } if (!b?.classList?.contains('still') || b.classList.contains('poor')) return; e.stopImmediatePropagation(); b.classList.add('poor'); const i = +b.dataset.i; IMG[i] ? m.src = art(i, true) : m.remove(); }, true);
 const mode = () => keep.get('rewind-view') || (V.me ? 'swipe' : 'all'), swiping = () => !wide.matches && votes() && !S.go && mode() === 'swipe' && !S.q && !S.lang && !ONLY.some(k => S[k]) && S.sort === 'known';
 const open1 = i => IMG[i] && IMDB[i] && out(i) && !V.ratings.has(slug(i)) && !skipped.has(slug(i)), unseen = i => { skipped.add(slug(i)); keep.set('rewind-unseen', [...skipped].slice(-600)); }, seenAgain = i => { skipped.delete(slug(i)); keep.set('rewind-unseen', [...skipped]); };
@@ -169,6 +183,8 @@ function deal(first, back) {
   for (const s of [...art1.children]) if (s !== now && !s.classList.contains('gone')) s.remove(); sharpStill(now); if (!first) play(now, [{opacity: back ? 0 : 1, transform: `scale(${back ? 1 : 1.07}) translate3d(${back ? -6 : 0}%,0,0)`}, {opacity: 1, transform: 'none'}], {duration: back ? 700 : 1500});
   p.insertAdjacentHTML('beforeend', quick(i)); if (!first) rise(p.lastElementChild.children, back ? 0 : 130, 50, back ? -20 : 26); buttons();
   const next = DK.line[0]; if (next !== undefined) { art1.insertAdjacentHTML('afterbegin', stillOf(next)); const n = art1.firstElementChild; setTimeout(() => { if (n.isConnected) sharpStill(n); }, 900); } coming(first ? 0 : back ? -1 : 1);
+  // If they think about it for a while, they see more of the film.
+  clearInterval(art1.turn); setTimeout(() => { if (DK.now === i && art1.isConnected && roomy()) crew(i).then(c => { if (DK.now === i && art1.isConnected && c[7]) turns(art1, [[i], ...c[7].split(';').map(s => [i, s])], 5200); }, () => {}); }, 1600);
 }
 // The films that come next, on a laptop.
 function coming(way = 0) {
@@ -223,20 +239,21 @@ function lead() {
   } else if (V.stage === 'before') box.innerHTML = hero(say('The rewind starts soon', 'Until then, look through the films and see what you missed.'), where.get('the-odyssey') ?? 0);
   else if (V.stage === 'closed') { const top = V.picks.filter(p => p.award === 'top').sort((a, b) => a.place - b.place).map(p => where.get(p.film)).filter(i => i >= 0); box.innerHTML = hero(say("That's a wrap", 'Voting has closed. Thank you for rating with us.', `<div class="soon"><b>Results are coming soon</b><span>On the Naqaab website.</span></div>`) + (top.length ? `<section class="mytop"><h2>Your top three</h2><ul>${top.map(i => `<li><a class="card" href="#film=${slug(i)}">${frame(i, `<img class="in" alt="${esc(T[i])}" src="${esc(art(i))}">`)}</a></li>`).join('')}</ul></section>` : ''), top[0] ?? 0); }
   else box.innerHTML = hero(say('Every film of 2026', "Voting can't be reached right now. We keep trying, so look through the films meanwhile."), where.get('the-odyssey') ?? 0);
-  sharpStill(box.querySelector('.hero:not(#deck) .still'));
+  const art1 = box.querySelector('.hero:not(#deck) .art'); if (!art1) return; sharpStill(art1.firstElementChild); const top = [...box.querySelectorAll('.mytop a')].map(a => where.get(a.hash.slice(6))).filter(i => WIDE.has(i)); top.length > 1 ? turns(art1, top.map(i => [i])) : known1(art1);
 }
 wide.addEventListener('change', () => { if (V.stage === 'offline') return; $('lead').dataset.done = ''; if (!S.go) place(true); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) DO[b.dataset.do](b); });
 
 /* ---------- rows of films they probably watched ---------- */
-let rowNo = 0; const PIECE = 14;
-const sug = i => `<li data-i="${i}"><a class="card" href="#film=${slug(i)}" title="${esc(T[i])}">${frame(i, `<img alt="" loading="lazy" decoding="async" src="${esc(art(i, wide.matches && roomy() ? 1 : 0))}">`)}<span class="name">${esc(T[i])}</span><span class="when">${esc(kind(i))}</span></a>${stars(i)}<button type="button" class="nope" aria-label="Not seen: ${esc(T[i])}" title="Not seen">${icon('x')}</button></li>`;
+// Most cards are posters. Now and then one is wide, twice as broad and just as high, so no two rows look the same.
+let rowNo = 0; const PIECE = 14, FIRST = [0, 3, 1, 4], STEP = [4, 6, 3, 5];
+const sug = (i, big) => `<li data-i="${i}"${big ? ' class="wide"' : ''}><a class="card" href="#film=${slug(i)}" title="${esc(T[i])}">${frame(i, `<img alt="" loading="lazy" decoding="async" src="${esc(big ? ownArt(i) : art(i, wide.matches && roomy() ? 1 : 0))}">`, big ? false : undefined)}<span class="name">${esc(T[i])}</span><span class="when">${esc(kind(i))}</span></a>${stars(i)}<button type="button" class="nope" aria-label="Not seen: ${esc(T[i])}" title="Not seen">${icon('x')}</button></li>`;
 function addRow(r) {
   const k = ++rowNo; $('rows').insertAdjacentHTML('beforeend', `<section class="row"><h2 class="wrap"><span class="rh">${r.from >= 0 ? `<span class="mini">${frame(r.from, `<img class="in" alt="" src="${esc(art(r.from))}">`)}</span>` : ''}<span id="row${k}">${esc(r.head)}</span></span></h2><ul class="wrap" aria-labelledby="row${k}"></ul></section>`);
-  const s = $('rows').lastElementChild; s.r = r; s.at = 0; more(s); rails(s); return s;
+  const s = $('rows').lastElementChild; s.r = r; s.at = s.n = 0; s.k = $('rows').children.length - 1; s.due = FIRST[s.k % 4]; more(s); rails(s); return s;
 }
 // A row goes on for as long as somebody scrolls it.
-function more(s) { const ul = s.querySelector('ul'), here = new Set([...ul.children].map(li => li.i)), a = []; while (a.length < PIECE && s.at < s.r.films.length) { const i = s.r.films[s.at++]; if (!here.has(i) && open1(i)) a.push(i); } ul.insertAdjacentHTML('beforeend', a.map(i => sug(i)).join('')); for (const li of ul.children) li.i = +li.dataset.i; }
+function more(s) { const ul = s.querySelector('ul'), here = new Set([...ul.children].map(li => li.i)), a = []; while (a.length < PIECE && s.at < s.r.films.length) { const i = s.r.films[s.at++]; if (!here.has(i) && open1(i)) a.push(i); } ul.insertAdjacentHTML('beforeend', a.map(i => { const big = s.n >= s.due && WIDE.has(i); s.n++; if (big) s.due = s.n + STEP[s.k++ % 4]; return sug(i, big); }).join('')); for (const li of ul.children) li.i = +li.dataset.i; }
 $('rows').addEventListener('scroll', e => { const ul = e.target; if (ul.tagName === 'UL' && ul.scrollLeft + ul.clientWidth * 2 > ul.scrollWidth) more(ul.parentNode); }, {capture: true, passive: true});
 let oldRows = [];   // The rows of the last visit stand in until the new ones are worked out.
 function drawRows() { $('rows').innerHTML = ''; const a = guess.rows([DK.now, ...DK.line.slice(0, 4)]); (a.length ? a : oldRows).forEach(addRow); }
@@ -265,12 +282,14 @@ $('rows').addEventListener('click', e => {
 // One shelf for every rating. The films stand there with their backs to the front; one on each shelf is pulled out, and under it are its name, its stars and its review.
 const shelves = () => { const by = new Map; for (const [s, n] of V.ratings) { const i = where.get(s); if (i >= 0) by.has(n) ? by.get(n).push(i) : by.set(n, [i]); } return [...by].sort((a, b) => b[0] - a[0]); }, pulled = new Map;   // pulled: rating -> the film that is out
 const outOf = (n, a) => a.includes(pulled.get(n)) ? pulled.get(n) : a[0];
-const book = (i, on, big) => `<li data-i="${i}"${on ? ' class="front"' : ''} style="${tint(i)}"><a href="#film=${slug(i)}" title="${esc(T[i])}" aria-label="${esc(T[i])}">${frame(i, `<img alt="" loading="lazy" decoding="async" src="${esc(art(i, big && wide.matches ? 1 : 0))}">`)}<span class="spine" aria-hidden="true"><b>${esc(T[i])}</b>${V.reviews[slug(i)] ? icon('check') : ''}</span></a></li>`;
+// The one that is out opens to its wide picture, if there is one.
+const view = i => `<span class="view"><img alt="" decoding="async" src="${ownArt(i)}"></span>`, outOne = s => s.querySelector('li.open .view') || s.querySelector('li.front .poster');
+const book = (i, on, big) => `<li data-i="${i}"${on ? ` class="front${WIDE.has(i) ? ' open' : ''}"` : ''} style="${tint(i)}"><a href="#film=${slug(i)}" title="${esc(T[i])}" aria-label="${esc(T[i])}">${frame(i, `<img alt="" loading="lazy" decoding="async" src="${esc(art(i, big && wide.matches ? 1 : 0))}">`)}<span class="spine" aria-hidden="true"><b>${esc(T[i])}</b>${V.reviews[slug(i)] ? icon('check') : ''}</span>${on && WIDE.has(i) ? view(i) : ''}</a></li>`;
 const label1 = i => { const has = V.reviews[slug(i)]; return `<a class="name" href="#film=${slug(i)}">${esc(T[i])}</a>${votes() ? `${stars(i)}<button type="button" class="go" data-pen>${has ? 'Edit review' : 'Write a review'}</button>` : has ? '<span class="soft">Reviewed</span>' : ''}`; };
 const shelfHtml = () => shelves().map(([n, a], k) => { const on = outOf(n, a); return `<section class="shelf1${k ? '' : ' best'}" data-n="${n}"><h2 class="wrap">${shows(n)}<span>${says(n)}</span><small>${a.length}</small></h2><ul class="wrap">${a.map(i => book(i, i === on, !k)).join('')}</ul><div class="plank"></div><div class="wrap tag1" data-i="${on}">${label1(on)}</div></section>`; }).join('');
 const named1 = () => { screen.querySelectorAll('.shelf1 li,.again li').forEach(li => { li.i = +li.dataset.i; }); rails(screen); };
 function pull1(li) {
-  const s = li.closest('.shelf1'), ul = li.parentNode, tag = s.querySelector('.tag1'); pulled.set(+s.dataset.n, li.i); s.querySelector('li.front')?.classList.remove('front'); li.classList.add('front'); tag.dataset.i = li.i; tag.innerHTML = label1(li.i); rise(tag.children, 60, 50, 12);
+  const s = li.closest('.shelf1'), ul = li.parentNode, tag = s.querySelector('.tag1'); pulled.set(+s.dataset.n, li.i); s.querySelector('li.front')?.classList.remove('front', 'open'); li.classList.add('front'); if (WIDE.has(li.i)) { li.classList.add('open'); if (!li.querySelector('.view')) li.firstChild.insertAdjacentHTML('beforeend', view(li.i)); } tag.dataset.i = li.i; tag.innerHTML = label1(li.i); rise(tag.children, 60, 50, 12);
   setTimeout(() => { const r = li.getBoundingClientRect(), u = ul.getBoundingClientRect(), by = r.left < u.left + 20 ? r.left - u.left - 20 : r.right > u.right - 20 ? r.right - u.right + 20 : 0; if (by) ul.scrollBy({left: by, behavior: still.matches ? 'auto' : 'smooth'}); }, still.matches ? 0 : 420);
 }
 // Films that got other stars walk over to their new shelf, and one that was just rated below flies up to its place.
@@ -282,7 +301,7 @@ function regroup(cards = new Map) {
 }
 // Films they may have watched too, so there is always one more to add.
 const closeUp = li => { const ul = li.parentNode, later = [...ul.children].slice([...ul.children].indexOf(li) + 1), was = later.map(x => x.offsetLeft); li.remove(); later.forEach((x, k) => play(x, [{transform: `translate3d(${was[k] - x.offsetLeft}px,0,0)`}, {transform: 'none'}], {duration: 640})); };
-function fillAgain() { guess.work().then(() => { const s = screen.querySelector('.again'), ul = s?.querySelector('ul'); if (!ul) return; const a = guess.on() ? guess.rows()[0]?.films || [] : [], has = new Set([...ul.children].map(li => li.i)); ul.insertAdjacentHTML('beforeend', a.filter(i => !has.has(i)).slice(0, Math.max(0, 14 - has.size)).map(i => sug(i)).join('')); named1(); s.hidden = !ul.children.length; }); }
+function fillAgain() { guess.work().then(() => { const s = screen.querySelector('.again'), ul = s?.querySelector('ul'); if (!ul) return; const a = guess.on() ? guess.rows()[0]?.films || [] : [], has = new Set([...ul.children].map(li => li.i)); ul.insertAdjacentHTML('beforeend', a.filter(i => !has.has(i)).slice(0, Math.max(0, 14 - has.size)).map((i, k) => sug(i, k % 5 === 1 && WIDE.has(i))).join('')); named1(); s.hidden = !ul.children.length; }); }
 const MINE = {
   html() {
     const n = V.ratings.size, r = Object.keys(V.reviews).length, first = shelves()[0]?.[1], back = first ? first.find(i => IMDB[i]) ?? first[0] : where.get('the-odyssey') ?? 0, more = votes() ? '<section class="row again" hidden><h2 class="wrap"><span class="rh">Did you watch these too?</span></h2><ul class="wrap"></ul></section>' : '';
@@ -290,10 +309,10 @@ const MINE = {
     return `${top(`${V.me.member ? `<p class="up">${badge(true, V.me.position)}</p>` : ''}<h1 class="up">My Rewind</h1><div class="mhead up" data-count><p class="huge"><b data-n="0"></b></p><div><p class="w"></p><p class="lvl">${level(n).name}</p>${goal()}</div></div>${votes() ? `<div class="acts up"><a class="go main big" href="#">${icon('rewind')}Rate more films</a><button type="button" class="go big" data-mine>${r ? `Your reviews (${r})` : 'Write a review'}</button></div>` : ''}`)}<div class="shelves">${shelfHtml()}</div>${more}`;
   },
   wire() {
-    named1(); sharpStill(screen.querySelector('.me1 .still')); counts(); screen.querySelector('[data-mine]')?.addEventListener('click', myReviews); if (votes()) fillAgain(); const box = screen.querySelector('.shelves');
+    named1(); const art1 = screen.querySelector('.me1 .art'); sharpStill(art1.firstElementChild); const best = shelves().flatMap(([, a]) => a).filter(i => WIDE.has(i)).slice(0, 6), i0 = +art1.firstElementChild.dataset.i; if (V.ratings.size) turns(art1, [i0, ...best.filter(i => i !== i0)].map(i => [i])); else known1(art1); counts(); screen.querySelector('[data-mine]')?.addEventListener('click', myReviews); if (votes()) fillAgain(); const box = screen.querySelector('.shelves');
     screen.querySelector('.again')?.addEventListener('click', e => { const li = e.target.closest('li'), a = e.target.closest('a'); if (!li) return; if (e.target.closest('.nope')) { unseen(li.i); guess.told(li.i, false); closeUp(li); return fillAgain(); } if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); show(li.i, true, a.querySelector('.poster')); } }); if (!box) return;
     [...box.children].slice(0, 3).forEach((s, k) => [...s.querySelectorAll('li')].slice(0, 26).forEach((li, j) => play(li, [{opacity: 0, transform: 'translate3d(0,46px,0)'}, {opacity: 1, transform: 'none'}], {duration: 700, delay: 200 + k * 90 + j * 26})));
-    box.addEventListener('click', e => { const li = e.target.closest('li'), a = e.target.closest('a'), t = e.target.closest('.tag1'); if (e.target.closest('[data-pen]')) return write(+t.dataset.i); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); if (li && !li.classList.contains('front')) return pull1(li); const s = a.closest('.shelf1'), i = li ? li.i : +t.dataset.i; show(i, true, s.querySelector('li.front .poster')); });
+    box.addEventListener('click', e => { const li = e.target.closest('li'), a = e.target.closest('a'), t = e.target.closest('.tag1'); if (e.target.closest('[data-pen]')) return write(+t.dataset.i); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); if (li && !li.classList.contains('front')) return pull1(li); const s = a.closest('.shelf1'), i = li ? li.i : +t.dataset.i; show(i, true, outOne(s)); });
   }
 };
 
@@ -473,13 +492,13 @@ const SCREENS = {
       const at = (a, p = 1) => V.picks.find(x => x.award === a && x.place === p), pic = i => frame(i, `<img class="in" alt="" src="${esc(art(i))}">`), can = votes() ? '' : ' disabled', none = votes() ? 'Choose' : 'No pick', plus = votes() ? icon('plus') : '', [top, ...rest] = V.status.awards, SUB = {rewind: 'The film you would rewind and watch again'};
       const slot = n => { const i = where.get(at(top.id, n)?.film); return `<li><button type="button" class="slot" data-award="${top.id}" data-place="${n}"${can} aria-label="Number ${n}: ${i >= 0 ? esc(T[i]) : votes() ? 'choose a film' : 'no pick'}">${i >= 0 ? pic(i) : `<span class="poster empty">${plus}</span>`}<b>${n}</b><span class="name">${i >= 0 ? esc(T[i]) : none}</span></button></li>`; };
       const line = a => { const p = at(a.id), i = p ? where.get(p.film) : -1; return `<li class="up"><button type="button" class="award" data-award="${a.id}" data-place="1"${can}>${i >= 0 ? pic(i) : `<span class="poster empty">${plus}</span>`}<span><small>${esc(a.label)}</small><strong>${p ? esc(p.name || T[i] || p.film) : none}</strong><small>${p?.name ? esc(T[i]) : SUB[a.id] || ''}</small></span>${votes() ? icon('right') : ''}</button></li>`; };
-      return `<div class="two"><div><h1 class="up">Your awards</h1><p class="up soft">${votes() ? 'Skip any you are not sure about. You can change your picks until voting closes.' : 'Voting has closed. These are the picks we counted.'}</p><h2 class="up">${esc(top.label)}</h2><ol class="tops up">${[1, 2, 3].slice(0, top.places).map(slot).join('')}</ol></div><div><ul class="awards">${rest.map(line).join('')}</ul><p class="saved up" role="status">${V.picks.length && votes() ? `${icon('check')}All picks are saved` : ''}</p></div></div>`;
+      return `<div class="two"><div><h1 class="up">Your awards</h1><p class="up soft">${votes() ? 'Skip any you are not sure about. You can change your picks until voting closes. Results are coming soon.' : 'Voting has closed. These are the picks we counted.'}</p><h2 class="up">${esc(top.label)}</h2><ol class="tops up">${[1, 2, 3].slice(0, top.places).map(slot).join('')}</ol></div><div><ul class="awards">${rest.map(line).join('')}</ul><p class="saved up" role="status">${V.picks.length && votes() ? `${icon('check')}All picks are saved` : ''}</p></div></div>`;
     },
     wire() { screen.querySelector('.two').addEventListener('click', e => { const b = e.target.closest('[data-award]'); if (b) choose(V.status.awards.find(a => a.id === b.dataset.award), +b.dataset.place); }); }
   },
   // Nothing is told yet. Every film they rated is in colour, all others are grey until they rate them. A film can be touched to do just that.
   wrap: {
-    html: () => `<div class="wind"><canvas aria-hidden="true"></canvas><div class="secret">${countOf('up')}<h1 class="up">${votes() ? 'Bring your year to colour' : 'Your wrap is coming soon'}</h1><p class="up">${votes() ? 'Every film you rate lights up in here. Tap a grey one you watched. The finished wrap comes after voting ends.' : 'These are the films you gave to it.'}</p><p class="up gold">And somebody here has the same taste as you.</p>${votes() ? `<p class="up"><a class="go main big" href="#">${icon('rewind')}Rate more films</a></p>` : ''}</div></div>`,
+    html: () => `<div class="wind"><canvas aria-hidden="true"></canvas><div class="secret">${countOf('up')}<h1 class="up">${votes() ? 'Bring your year to colour' : 'Your wrap is coming soon'}</h1><p class="up">${votes() ? 'Every film you rate lights up in here. Tap a grey one you watched. The finished wrap is coming soon.' : 'These are the films you gave to it.'}</p><p class="up gold">And somebody here has the same taste as you.</p>${votes() ? `<p class="up"><a class="go main big" href="#">${icon('rewind')}Rate more films</a></p>` : ''}</div></div>`,
     wire() {
       const c = screen.querySelector('canvas'), mine = [...V.ratings].sort((a, b) => b[1] - a[1]).map(([x]) => where.get(x)).filter(i => i >= 0);
       wallList().then(on => { if (c.isConnected) lit = swirl(c, seeds(on, mine), {eye: wide.matches ? [.68, .46] : [.5, .34], tap: i => show(i, true)}); }, () => {});
@@ -535,16 +554,20 @@ async function crop(file) {
 /* ---------- choosing a college ---------- */
 // Old names and short forms of the cities, so "Bangalore" and "Trichy" find something too.
 const ALSO = {bengaluru: 'bangalore blr', mumbai: 'bombay', bombay: 'mumbai', chennai: 'madras', madras: 'chennai', kolkata: 'calcutta', mangaluru: 'mangalore', mangalore: 'mangaluru', mysuru: 'mysore', visakhapatnam: 'vizag', tiruchirappalli: 'trichy', thiruvananthapuram: 'trivandrum', prayagraj: 'allahabad', gurugram: 'gurgaon', hubballi: 'hubli', kochi: 'cochin', kattankulathur: 'ktr', tirupati: 'andhra'};
+// The colleges of Manipal come first, and "Other college" leads to the rest of India, where a name that is not there can be typed.
 function pickCollege(tap) {
   const all = V.status.colleges.map(c => { const s = shortCollege(c.name), f = fold(`${s} ${c.name}`).replace(/[.,()-]/g, ' '); return {...c, s, f: ` ${f} ${f.split(' ').map(w => ALSO[w] || '').join(' ')}`, k: fold(s)}; }), row = c => `<li><button type="button" data-c="${esc(c.id)}"><span class="uni">${esc(c.s)}</span><span>${esc(c.name.replace(/ \([^()]+\).*$/, ''))}</span></button></li>`;
-  ask2('Your college', '<div class="find"><svg aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="cq">Search your college</label><input id="cq" type="search" maxlength="100" placeholder="Search, like VIT Chennai" autocomplete="off" spellcheck="false" enterkeyhint="search"></div><ul class="rowsof unis" aria-live="polite"></ul>', p => {
-    const q = p.querySelector('input'), ul = p.querySelector('ul'), fillIn = () => {
-      const t = q.value.trim().replace(/\s+/g, ' '), f = fold(t).replace(/[.,()-]/g, ' ').trim(), words = f.split(/\s+/); if (!f) { ul.innerHTML = all.map((c, k) => (k && all[k - 1].mahe && !c.mahe ? '<li class="gap">All over India</li>' : '') + row(c)).join(''); return; }
+  const done = (id, name) => { shut(panel); tap(id, name); }, taps = ul => ul.addEventListener('click', e => { const b = e.target.closest('[data-c]'), c = b && all.find(x => x.id === b.dataset.c); if (c) done(c.id, c.name); });
+  const near = () => ask2('Your college', `<ul class="rowsof unis">${all.filter(c => c.mahe).map(row).join('')}</ul><div class="foot1"><button type="button" class="go">Other college${icon('right')}</button></div>`, p => { taps(p.querySelector('ul')); p.querySelector('.foot1 .go').addEventListener('click', far); });
+  const far = () => ask2('Other college', '<div class="find"><svg aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="cq">Search your college or type its name</label><input id="cq" type="search" maxlength="100" placeholder="Search or type your college" autocomplete="off" spellcheck="false" enterkeyhint="search"></div><button type="button" class="link back1">Manipal colleges</button><ul class="rowsof unis" aria-live="polite"></ul>', p => {
+    const q = p.querySelector('input'), ul = p.querySelector('ul'), typed = () => q.value.trim().replace(/\s+/g, ' '), rest = all.filter(c => !c.mahe), fillIn = () => {
+      const t = typed(), f = fold(t).replace(/[.,()-]/g, ' ').trim(), words = f.split(/\s+/); if (!f) { ul.innerHTML = rest.map(row).join(''); return; }
       const hits = all.filter(c => words.every(w => c.f.includes(' ' + w))).sort((a, b) => b.k.startsWith(f) - a.k.startsWith(f)); ul.innerHTML = hits.map(row).join('') + (t.length > 1 && !hits.some(c => c.k === f) ? `<li><button type="button" data-own><span>${hits.length ? 'Not here? ' : ''}Use <b>${esc(t)}</b></span></button></li>` : '');
     };
-    fillIn(); if (wide.matches) q.focus(); q.addEventListener('input', () => { fillIn(); panel.scrollTop = 0; }); q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (q.value.trim()) ul.querySelector('button')?.click(); } });
-    ul.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const c = all.find(x => x.id === b.dataset.c); shut(panel); c ? tap(c.id, c.name) : tap('other', q.value.trim().replace(/\s+/g, ' ')); });
+    fillIn(); taps(ul); if (wide.matches) q.focus(); q.addEventListener('input', () => { fillIn(); panel.scrollTop = 0; }); q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (q.value.trim()) ul.querySelector('button')?.click(); } });
+    ul.addEventListener('click', e => { if (e.target.closest('[data-own]')) done('other', typed()); }); p.querySelector('.back1').addEventListener('click', near);
   });
+  near();
 }
 
 /* ---------- choosing for an award ---------- */

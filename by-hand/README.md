@@ -1,6 +1,6 @@
 # Written by hand
 
-These four files hold everything made by hand. An update reads them and never overwrites them. Nothing can rebuild them, so keep a copy.
+These five files hold everything made by hand. An update reads them and never overwrites them. Nothing can rebuild them, so keep a copy.
 
 After a change, run `python update.py people` in the main folder. It takes about 2 minutes and prints entries whose film is no longer in the list.
 
@@ -10,6 +10,7 @@ After a change, run `python update.py people` in the main folder. It takes about
 | `details.json` | Cast, director, writer, music, genre, language, country and length for films that the big sources leave out, each with the page it was read on. `"Name\|Q123"` says which person of that name it is, by Wikidata number |
 | `names.json` | Better spellings: names in another script, spelling mistakes, words that are not a name (`""` removes them). `"film-address: name"` applies to one film only. `"Name\|composer"` keeps somebody apart from others of that name, `"Name\|Q123"` says who it is |
 | `fixes.json` | Everything else. Its first line explains each part |
+| `stills-left-out.json` | Stills from trailers that must not be shown, because they hold a title, a logo or a promotional photo |
 
 The parts of `fixes.json` used most:
 

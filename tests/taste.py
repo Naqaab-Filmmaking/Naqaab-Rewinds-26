@@ -35,7 +35,7 @@ for p in files:
         if len(r) % 2 or len(got) > 10 or i in got: odd.append(T[i])
         if not any([T[x] for x in got] == [flat(films[b]) for b, *_ in near[x]][:10] for x in rows[i]): wrong += 1
 check("the similar films on the site are those in the database", seen == N and not wrong, (seen, wrong)); check("and nothing else is in those files", not odd, odd[:3])
-check("no map and no page of groups", sorted(p.name for p in SITE.iterdir()) == ["admin", "alike", "assets", "film", "index.html", "names", "sense", "watch.js", "who"], [p.name for p in SITE.iterdir()]); check("the page's data holds nothing from the model", not {"tastes", "taste", "map", "x", "y", "groups"} & set(D), list(D))
+check("no map and no page of groups", sorted(p.name for p in SITE.iterdir()) == ["404.html", "alike", "assets", "film", "index.html", "names", "sense", "watch.js", "who"], [p.name for p in SITE.iterdir()]); check("the page's data holds nothing from the model", not {"tastes", "taste", "map", "x", "y", "groups"} & set(D), list(D))
 code = re.sub(r"window\.FILMS=\{.*?\}</script>", "", page); words = re.findall(r"(?i)\btaste|likeness|cluster|\bgroups?\b|\bmap\.js", re.sub(r'role="group"|view-transition-group|has the same taste as you', "", code)); check("the page's code says nothing about it", not words, words[:5])
 shown = {g for g, in q("SELECT name FROM taste_groups")} & {x.strip() for x in re.findall(r">([^<>]{3,40})<", code)}; check("no group name in the page", not shown, shown)
 

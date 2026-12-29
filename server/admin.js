@@ -59,7 +59,7 @@ const JOBS = {
   async superadmin() {
     const again = rest.at(-1) === "replace", name = rest.slice(1, again ? -1 : undefined).join(" "), code = randomBytes(32).toString("base64url"); if (!name) throw new Error("Give the Naqaab ID and the name: npm run admin superadmin NQ0001 Asha");
     const r = await rpc("make_superadmin", { member: rest[0], name, replace: again, invite: createHash("sha256").update(code).digest("hex") });
-    console.log(`${r.name} is the superadmin. This link works once, for 48 hours. Open it on the site and choose a password. Don't show it to anyone:\n\n  <the site's address>/admin#welcome=${code}\n`);
+    console.log(`${r.name} is the superadmin. This link works once, for 48 hours. Open it on the site and choose a password. Don't show it to anyone:\n\n  https://rewinds.naqaab.live/admin#welcome=${code}\n`);
   },
   async members() {
     const r = await rpc("set_members", { members: readMembers(await readFile(rest[0], "utf8")) });

@@ -87,16 +87,24 @@ Its limit: the sums say what is likely, not what is true, and invented people ar
 
 - `site/index.html` holds the whole list. Only the cards near the screen exist, but the scrollbar covers every film.
 - The first eight cards are written into the HTML, so they show before any script runs.
-- Everything else comes in small files when it is asked for: `site/film/` (credits, our synopses and pictures from the trailers, 25 films a file), `site/who/` (people), `site/names/` (people in the search box), `site/sense/` (what everyday words mean) and `site/alike/` (similar films). `site/watch.js` holds the starting numbers for the films they probably watched.
+- Everything else comes in small files when it is asked for: `site/film/` (credits, our synopses and stills from the trailers for the banner, 25 films a file), `site/who/` (people), `site/names/` (people in the search box), `site/sense/` (what everyday words mean) and `site/alike/` (similar films). `site/watch.js` holds the starting numbers for the films they probably watched.
 - Posters use Wikipedia's 250-pixel copy when there is one, about a third of the size of the original. If a copy fails, or Wikipedia is slow to send it, the original loads instead.
 - Each card starts in colours taken from its own poster.
 - Search uses an index of every word in titles, original titles, directors, languages, countries and genres. It allows for typing slips and for the different ways Indian titles are spelled in English.
 
 - If the voting service does not answer, the page asks again, then shows the plain list and keeps asking behind it.
 
+## Where the pictures go
+
+A film's pictures are never listed under the film. They are used in the shape a place needs:
+
+- **Rows.** Now and then a card is wide: as high as a poster and twice as broad (`sug`).
+- **Banner.** The pictures take turns (`turns`): on the films page stills from that film's trailer, on My Rewind the person's best films, and before voting opens the best-known ones. It rests while a window is open, when the page is scrolled down or in another tab, and for people who asked their device for less motion or less data. Trailer stills need a fast connection.
+- **My Rewind.** The film that is pulled out of a shelf opens to its wide picture (`view`).
+
 ## After a refresh
 
-The page keeps what it last showed on the device (`remember` and `resume` in `vote.js`): the person, their stars, the film in front, the ones coming up, the rows and how far down they were. It draws that at once, then asks the server, and draws again only when something is different. So a slow server, or none, takes nothing away. Signing out clears it, in every open tab. The 120 best-known films have a still and a poster in `assets/own/`, because the other site can take five seconds for one picture.
+The page keeps what it last showed on the device (`remember` and `resume` in `vote.js`): the person, their stars, the film in front, the ones coming up, the rows and how far down they were. It draws that at once, then asks the server, and draws again only when something is different. So a slow server, or none, takes nothing away. Signing out clears it, in every open tab. The 120 best-known films have a still and a poster in `assets/own/`, and about 300 more a still, because the other site can take five seconds for one picture.
 
 `pipeline/build.py` also writes into the page which scripts belong to it, by their fingerprints (`guard`). Any other script is never run. A new outside address for the page to read from has to be added there.
 
@@ -104,7 +112,7 @@ The page keeps what it last showed on the device (`remember` and `resume` in `vo
 
 ## The admin panel
 
-`admin/` is a page of its own at `/admin`, with its own styles and script. `python pipeline/admin.py` copies it into `site/`; `build.py` does that too. Film corrections made there reach the public page through `corrected()` in `app.js`. How it is locked is in `../server/README.md`.
+`admin/` is a page of its own at `/admin`, with its own styles and script. It is not copied into `site/`, because everything there is open to everybody: `../server/panel.js` hands it out, and only to browsers of admins. Everyone else gets `404.html`, the same page as for any address that does not exist. Film corrections made there reach the public page through `corrected()` in `app.js`. How it is locked is in `../server/README.md`.
 
 ## Rules this site keeps
 

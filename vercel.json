@@ -6,6 +6,14 @@
   "regions": [
     "bom1"
   ],
+  "functions": {
+    "api/door.js": { "includeFiles": "web/{404.html,admin/**}" }
+  },
+  "rewrites": [
+    { "source": "/admin", "destination": "/api/door?file=admin" },
+    { "source": "/admin/", "destination": "/api/door?file=admin" },
+    { "source": "/admin/:file", "destination": "/api/door?file=:file" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -16,13 +24,6 @@
         { "key": "Strict-Transport-Security", "value": "max-age=63072000" },
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()" }
-      ]
-    },
-    {
-      "source": "/admin(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-store" },
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
     },
     {

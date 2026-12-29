@@ -78,7 +78,7 @@ def site(P, order, langs):
         n = tidy(people[a]["name"]); return "|".join(cut([n, "" if address(n) == a else a, tidy(char)]))
     films = {}
     for i, s in enumerate(order):
-        c = P["films"].get(s, {}); films.setdefault(i // PER_FILE, []).append(cut([[named(*x) if role == "cast" else named(x) for x in c.get(role, [])] or 0 for role in ROLES] + [c["as"][0] if c.get("writer") else 0, P["texts"].get(s, {}).get("text", 0), ";".join(",".join([v, str(big), *stills]) for v, big, stills in P["pictures"].get(P.get("imdb", {}).get(s), {}).get("v", []))]) or 0)
+        c = P["films"].get(s, {}); films.setdefault(i // PER_FILE, []).append(cut([[named(*x) if role == "cast" else named(x) for x in c.get(role, [])] or 0 for role in ROLES] + [c["as"][0] if c.get("writer") else 0, P["texts"].get(s, {}).get("text", 0), ";".join(P["pictures"].get(P.get("imdb", {}).get(s), {}).get("best", []))]) or 0)
     write("film", "CREW", films)
     who = {n: {} for n in range(SHELVES)}; names = {n: [] for n in range(SHELVES)}; top, taken = [], collections.Counter(); fame = lambda a: -sum(1 / (1 + row[s] / 300) for s in {f[0] for f in people[a]["films"] if f[0] in row})
     for a in sorted(people, key=fame):

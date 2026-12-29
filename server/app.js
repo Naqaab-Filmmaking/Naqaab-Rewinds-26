@@ -96,7 +96,8 @@ const POST = {
     must(!mit || YEARS.includes(year), "Choose your year of study.");
     must(!mit || back || branch.length >= 2, "Enter your branch.");
     await limit(`email:${hash(mailbox(email)).slice(0, 24)}`, 10, 600);   // so nobody can keep guessing the name behind an email
-    const token = randomBytes(32).toString("base64url"), enter = (proof) => rpc("join_rewind", { proof, back, name, email, college: college?.name ?? typed, mahe: !!college?.mahe || learner, year, branch, twin_ok: form.twinOk !== false, session: hash(token) });
+    const teamKey = /(?:^|;\s*)rewind-key=([\w-]{43})(?:;|$)/.exec(request.headers.get("cookie") ?? "")?.[1];   // only admins have one: their account can't be taken by somebody who knows their details
+    const token = randomBytes(32).toString("base64url"), enter = (proof) => rpc("join_rewind", { proof, back, name, email, college: college?.name ?? typed, mahe: !!college?.mahe || learner, year, branch, twin_ok: form.twinOk !== false, session: hash(token), key: teamKey ? hash(teamKey) : null });
     let joined = await enter();
     if (joined.pin) {   // Everything else was right, and this person set a PIN.
       if (form.pin === undefined) return { body: { joined: false, pin: true } };
@@ -202,11 +203,11 @@ async function readForm(request) {
 
 /** Runs one address and turns whatever comes of it into an answer. Also used by panel.js. */
 export async function reply(request, work) {
-  const answer = (status, body, headers = {}) => Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
+  const answer = (status, body, headers = {}, cookies = []) => { const r = Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } }); for (const c of cookies) r.headers.append("Set-Cookie", c); return r; };
   try {
-    const { body, raw, cache, headers } = await work(() => readForm(request));
+    const { body, raw, cache, headers, cookies } = await work(() => readForm(request));
     if (raw) return new Response(raw, { headers: { "Cache-Control": cache, "X-Content-Type-Options": "nosniff", ...headers } });
-    return answer(200, body, { ...(cache && { "Cache-Control": cache }), ...headers });
+    return answer(200, body, { ...(cache && { "Cache-Control": cache }), ...headers }, cookies);
   } catch (e) {
     if (e instanceof Stop) return answer(e.status, { error: e.message });
     console.error(e);

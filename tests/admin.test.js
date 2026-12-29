@@ -6,7 +6,7 @@ import { handle } from "../server/app.js";
 import { COLLEGES } from "../server/colleges.js";
 import { readFilms } from "../server/films.js";
 import { fillLocal, openLocal } from "../server/local.js";
-import { handleAdmin } from "../server/panel.js";
+import { handleAdmin, handlePage } from "../server/panel.js";
 import { rpc } from "../server/db.js";
 
 let db, boss, helper, films, people;
@@ -14,7 +14,7 @@ const HOST = "http://localhost", hash = (s) => createHash("sha256").update(s).di
 const NOLAN = "the-odyssey", MARY = "project-hail-mary", MICHAEL = "michael";
 const ask = async (fn, path, { cookie, body = {}, headers, method = "POST" } = {}) => {
   const res = await fn(new Request(`${HOST}/api/${path}`, { method, headers: { ...(method === "POST" && { "Content-Type": "application/json" }), ...(cookie && { cookie }), ...headers }, ...(method === "POST" && { body: JSON.stringify(body) }) }));
-  return { status: res.status, cookie: res.headers.get("set-cookie")?.split(";")[0], set: res.headers.get("set-cookie"), store: res.headers.get("cache-control"), data: await res.json() };
+  return { status: res.status, cookie: res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; "), set: res.headers.get("set-cookie"), store: res.headers.get("cache-control"), data: await res.json() };
 };
 const adm = (name, body, cookie = boss, more) => ask(handleAdmin, `admin/${name}`, { cookie, body, ...more });
 const ok = async (name, body, cookie) => { const r = await adm(name, body, cookie); assert.equal(r.status, 200, `${name}: ${r.data.error}`); return r.data; };
@@ -24,6 +24,9 @@ let n = 0;
 const join = async (more) => { const r = await site("join", { name: "Test Person", email: `voter${++n}@gmail.com`, college: "msap-manipal", ...more }); assert.equal(r.status, 200, r.data.error); return r.cookie; };
 const idOf = async (email) => (await db.query("select id from people where email = $1", [email])).rows[0].id;
 const when = (a, b) => db.query(`update settings set opens_at = now() + interval '${a}', closes_at = now() + interval '${b}'`), open = () => when("-1 day", "1 day"), close = () => when("-2 days", "-1 second");
+const page = async (path, cookie) => { const r = await handlePage(new Request(`${HOST}${path}`, { headers: cookie ? { cookie } : {} })); return { status: r.status, type: r.headers.get("content-type"), store: r.headers.get("cache-control"), text: await r.text() }; };
+const only = (cookies, name) => cookies.split("; ").find((c) => c.startsWith(`${name}=`)), link = (member, name) => { const code = randomBytes(32).toString("base64url"); return rpc("make_superadmin", { member, name, invite: hash(code) }).then(() => code); };
+const enter = async (code, password) => { const k = await adm("knock", { code }, null); assert.equal(k.status, 200); const r = await adm("welcome", { code, password }, k.cookie); assert.equal(r.status, 200, r.data.error); return r.cookie; };
 const lastLog = async () => (await ok("log", {})).rows[0];
 
 before(async () => {
@@ -37,22 +40,27 @@ test("nobody gets in without an admin's session", async () => {
   const visitor = await join();
   for (const name of names) for (const cookie of [undefined, visitor, `rewind-admin=${"a".repeat(43)}`, visitor.replace("rewind=", "rewind-admin=")]) {
     const r = await adm(name, { person: "00000000-0000-0000-0000-000000000000", film: MARY, act: "delete", reason: "test", stars: 5, what: "people", review: "00000000-0000-0000-0000-000000000000", changes: { name: "Aa Bb", title: "x", member_weight: 2 }, member: "NQ0009", emails: [], name: "Someone", admin: "00000000-0000-0000-0000-000000000000", award: "top", password: WORD }, cookie ?? null);
-    assert.equal(r.status, 401, `${name} answered ${r.status}`);
+    assert.equal(r.status, 404, `${name} answered ${r.status}`); assert.equal(r.data.error, "There is nothing here.");
   }
+  for (const [name, body] of [["signin", { email: "chiefone@gmail.com", password: WORD }], ["invited", { code: "a".repeat(43) }], ["welcome", { code: "a".repeat(43), password: WORD }], ["knock", { code: "a".repeat(43) }], ["knock", {}]]) for (const cookie of [null, visitor]) assert.equal((await adm(name, body, cookie)).status, 404, `${name} is not there for strangers`);
+  for (const path of ["/admin", "/admin/", "/admin/admin.js", "/admin/admin.css", "/api/door?file=admin.js", "/admin/../server/app.js", "/admin/index.html"]) for (const cookie of [undefined, visitor, `rewind-key=${"a".repeat(43)}`, `rewind-admin=${"a".repeat(43)}`]) { const r = await page(path, cookie); assert.equal(r.status, 404, path); assert.match(r.text, /This page does not exist/); assert.ok(!/signin|superadmin/.test(r.text)); }
   for (const name of ["constructor", "__proto__", "toString", "nothing", "me/"]) assert.equal((await adm(name, {})).status, 404);
   assert.equal((await ask(handleAdmin, "admin/me", { method: "GET" })).status, 404, "GET never works, so nothing lands in an address");
-  const abroad = await adm("signin", { email: "chiefone@gmail.com", password: WORD }, null, { headers: { "Sec-Fetch-Site": "cross-site" } }); assert.equal(abroad.status, 403, "other sites can't send forms here");
 });
 
 test("the superadmin is made on the team's computer, by a link that works once", async () => {
   await assert.rejects(rpc("make_superadmin", { member: "NQ0099", name: "Nobody", invite: "x" }), /Nobody in the member list/);
-  const code = randomBytes(32).toString("base64url"); await rpc("make_superadmin", { member: "NQ0001", name: "Chief One", invite: hash(code) });
-  assert.equal((await adm("signin", { email: "chiefone@gmail.com", password: WORD }, null)).status, 403, "not before a password is chosen");
-  assert.deepEqual((await adm("invited", { code }, null)).data, { name: "Chief One", role: "superadmin" });
-  for (const bad of ["short", "aaaaaaaaaaaaaaa", "password12345", "rewind26rewind26", ""]) assert.equal((await adm("welcome", { code, password: bad }, null)).status, 400, bad);
-  const r = await adm("welcome", { code, password: WORD }, null); assert.equal(r.status, 200); boss = r.cookie;
+  const code = await link("NQ0001", "Chief One"), knock = await adm("knock", { code }, null), key = knock.cookie; assert.equal(knock.status, 200);
+  for (const part of ["rewind-key=", "HttpOnly", "SameSite=Lax", "Path=/;"]) assert.ok(knock.set.includes(part), part);
+  for (const [path, type] of [["/admin", "text/html"], ["/admin/admin.js", "text/javascript"], ["/admin/admin.css", "text/css"]]) { const r = await page(path, key); assert.equal(r.status, 200, path); assert.ok(r.type.startsWith(type)); assert.equal(r.store, "private, no-store"); }
+  assert.equal((await page("/admin/nothing.js", key)).status, 404); await no(401, "overview", {}, key);   // the key opens the page and nothing behind it
+  const abroad = await adm("signin", { email: "chiefone@gmail.com", password: WORD }, key, { headers: { Origin: "https://elsewhere.example" } }); assert.equal(abroad.status, 403, "other sites can't send forms here");
+  assert.equal((await adm("signin", { email: "chiefone@gmail.com", password: WORD }, key)).status, 403, "not before a password is chosen");
+  assert.deepEqual((await adm("invited", { code }, key)).data, { name: "Chief One", role: "superadmin" });
+  for (const bad of ["short", "aaaaaaaaaaaaaaa", "password12345", "rewind26rewind26", ""]) assert.equal((await adm("welcome", { code, password: bad }, key)).status, 400, bad);
+  const r = await adm("welcome", { code, password: WORD }, key); assert.equal(r.status, 200); boss = r.cookie;
   for (const part of ["HttpOnly", "SameSite=Strict", "Path=/api/admin"]) assert.ok(r.set.includes(part), part); assert.equal(r.store, "no-store");
-  assert.equal((await adm("welcome", { code, password: OTHER }, null)).status, 404, "the link is used up");
+  assert.equal((await adm("welcome", { code, password: OTHER }, key)).status, 404, "the link is used up"); assert.equal((await adm("knock", { code }, null)).status, 404);
   const me = await ok("me"); assert.equal(me.role, "superadmin"); assert.equal(me.awards.length, 7);
   const kept = (await db.query("select password, invite from admins")).rows[0]; assert.ok(!kept.password.includes(WORD)); assert.equal(kept.invite, null);
   await assert.rejects(rpc("make_superadmin", { member: "NQ0002", name: "Other", invite: "y" }), /already/);
@@ -61,18 +69,18 @@ test("the superadmin is made on the team's computer, by a link that works once",
 
 test("signing in, and what a wrong try says", async () => {
   const wrong = [["chiefone@gmail.com", "not the right words"], ["stranger@gmail.com", WORD], ["workerone@gmail.com", WORD]], said = new Set;
-  for (const [email, password] of wrong) said.add(JSON.stringify((await adm("signin", { email, password }, null)).data)); assert.equal(said.size, 1, "the answer never says which one is wrong");
-  const r = await adm("signin", { email: "Chief.One@gmail.com", password: WORD }, null); assert.equal(r.status, 200);
+  for (const [email, password] of wrong) said.add(JSON.stringify((await adm("signin", { email, password }, only(boss, "rewind-key"))).data)); assert.equal(said.size, 1, "the answer never says which one is wrong");
+  const r = await adm("signin", { email: "Chief.One@gmail.com", password: WORD }, only(boss, "rewind-key")); assert.equal(r.status, 200); boss = `${only(boss, "rewind-admin")}; ${only(r.cookie, "rewind-key")}`;   // the old key ended
   await ok("signout", {}, r.cookie); await no(401, "me", {}, r.cookie);
   assert.ok((await ok("log", { kind: "all" })).rows.some((l) => l.action === "Wrong password"));
   await db.query("delete from hits");
-  let stopped; for (let k = 0; k < 9; k++) stopped = (await adm("signin", { email: "chiefone@gmail.com", password: `guess number ${k}` }, null)).status; assert.equal(stopped, 429); await db.query("delete from hits");
+  let stopped; for (let k = 0; k < 9; k++) stopped = (await adm("signin", { email: "chiefone@gmail.com", password: `guess number ${k}` }, only(boss, "rewind-key"))).status; assert.equal(stopped, 429); await db.query("delete from hits");
 });
 
 test("only the superadmin makes admins, and only of board members", async () => {
   for (const member of ["NQ0004", "NQ0005", "NQ0099"]) assert.match(await no(400, "invite", { member, name: "Some One" }), /board/);
   await no(400, "invite", { member: "NQ0001", name: "Chief One" });
-  const { code } = await ok("invite", { member: "NQ0002", name: "Helper One" }), r = await adm("welcome", { code, password: OTHER }, null); helper = r.cookie; assert.equal((await ok("me", {}, helper)).role, "admin");
+  const { code } = await ok("invite", { member: "NQ0002", name: "Helper One" }); assert.equal((await adm("welcome", { code, password: OTHER }, null)).status, 404, "first the link has to open the page"); helper = await enter(code, OTHER); assert.equal((await ok("me", {}, helper)).role, "admin");
   for (const [name, body] of [["admins", {}], ["invite", { member: "NQ0003", name: "Third One" }], ["remove", { admin: "00000000-0000-0000-0000-000000000000" }], ["publish", { on: true, password: OTHER }], ["settings", { changes: { member_weight: 3 }, reason: "because", password: OTHER }]]) await no(403, name, body, helper);
   await no(403, "member", { member: "NQ0001", position: "President", emails: ["evilperson@gmail.com"] }, helper); await no(403, "member", { member: "NQ0002", position: "President", emails: [] }, helper);
   await no(403, "member", { member: "NQ0006", position: "Treasurer", emails: ["chiefone@gmail.com"] }, helper);
@@ -80,19 +88,32 @@ test("only the superadmin makes admins, and only of board members", async () => 
 });
 
 test("an admin who leaves the board is out, and so is a removed one", async () => {
-  await ok("member", { member: "NQ0002", position: "Workcom", emails: ["helperone@gmail.com"] }); await no(401, "me", {}, helper); assert.equal((await adm("signin", { email: "helperone@gmail.com", password: OTHER }, null)).status, 403);
+  await ok("member", { member: "NQ0002", position: "Workcom", emails: ["helperone@gmail.com"] }); await no(404, "me", {}, helper); assert.equal((await page("/admin", helper)).status, 404, "the page is gone for them too"); assert.equal((await adm("signin", { email: "helperone@gmail.com", password: OTHER }, helper)).status, 404); assert.equal((await adm("signin", { email: "helperone@gmail.com", password: OTHER }, only(boss, "rewind-key"))).status, 403);
   await ok("member", { member: "NQ0002", position: "Head of Tests", emails: ["helperone@gmail.com"] }); await ok("me", {}, helper);
-  const { code } = await ok("invite", { member: "NQ0003", name: "Third One" }), third = (await adm("welcome", { code, password: OTHER }, null)).cookie; await ok("overview", {}, third);
-  const { admins } = await ok("admins"); await no(400, "remove", { admin: admins[0].id }); await ok("remove", { admin: admins.find((a) => a.member === "NQ0003").id }); await no(401, "overview", {}, third);
+  const { code } = await ok("invite", { member: "NQ0003", name: "Third One" }), third = await enter(code, OTHER); await ok("overview", {}, third);
+  const { admins } = await ok("admins"); await no(400, "remove", { admin: admins[0].id }); await ok("remove", { admin: admins.find((a) => a.member === "NQ0003").id }); await no(404, "overview", {}, third); assert.equal((await page("/admin", third)).status, 404);
 });
 
 test("sessions end, and a changed password signs the other devices out", async () => {
-  const more = (await adm("signin", { email: "chiefone@gmail.com", password: WORD }, null)).cookie;
-  await no(403, "password", { old: "wrong one here", password: OTHER }, more); await ok("password", { old: WORD, password: "seven marble otters sing" }, more); await no(401, "me");
+  const other = `rewind-key=${"k".repeat(43)}`; await db.query("insert into admin_keys select $1, id from admins where member = 'NQ0001'", [hash("k".repeat(43))]); assert.equal((await page("/admin", other)).status, 200);
+  const first = only(boss, "rewind-key"), more = (await adm("signin", { email: "chiefone@gmail.com", password: WORD }, first)).cookie; assert.notEqual(only(more, "rewind-key"), first, "a new key each time"); assert.equal((await page("/admin", first)).status, 404); assert.equal((await page("/admin", other)).status, 200);
+  await no(403, "password", { old: "wrong one here", password: OTHER }, more); await ok("password", { old: WORD, password: "seven marble otters sing" }, more); await no(404, "me"); assert.equal((await page("/admin", other)).status, 404, "the other browsers can't even see the page");
   boss = more; await ok("password", { old: "seven marble otters sing", password: WORD });
-  const key = hash(boss.split("=")[1]);
+  const key = hash(only(boss, "rewind-admin").split("=")[1]);
   await db.query("update admin_sessions set seen_at = now() - interval '4 hours' where hash = $1", [key]); await no(401, "me"); await db.query("update admin_sessions set seen_at = now(), made_at = now() - interval '13 hours' where hash = $1", [key]); await no(401, "me");
   await db.query("update admin_sessions set made_at = now() where hash = $1", [key]); await ok("me");
+  const mine = hash(only(boss, "rewind-key").split("=")[1]); await db.query("update admin_keys set made_at = now() - interval '181 days' where hash = $1", [mine]); assert.equal((await page("/admin", only(boss, "rewind-key"))).status, 404, "a key ends after half a year"); await db.query("update admin_keys set made_at = now() where hash = $1", [mine]);
+});
+
+test("an admin's own account on the voting site opens the page, and nobody can take that account", async () => {
+  const them = { name: "Chief One", email: "chiefone@gmail.com", college: "msap-manipal" };
+  assert.equal((await site("join", them)).status, 403, "knowing the email is not enough");
+  const mine = await site("join", them, only(boss, "rewind-key")); assert.equal(mine.status, 200); assert.equal((await page("/admin", mine.cookie)).status, 200); await no(401, "overview", {}, mine.cookie);   // the password is still asked for
+  assert.equal((await site("join", { ...them, back: true })).status, 403, "nor is knowing every detail");
+  await site("pin", { pin: "4826" }, mine.cookie); const ask4 = await site("join", { ...them, back: true }); assert.equal(ask4.data.pin, true); assert.equal((await site("join", { ...them, back: true, pin: "9137" })).status, 403);
+  const phone = await site("join", { ...them, back: true, pin: "4826" }); assert.equal(phone.status, 200); assert.equal((await page("/admin", phone.cookie)).status, 200, "their phone, with the PIN");
+  assert.equal((await page("/admin", await join())).status, 404, "everyone else"); assert.equal((await page("/admin", await join({ email: "workerone@gmail.com", name: "Worker One" }))).status, 404, "a member who is no admin");
+  await db.query("delete from people where email_key = email_key('chiefone@gmail.com') or member_id = 'NQ0004'"); await db.query("delete from hits");
 });
 
 test("every detail of a person can be seen and corrected", async () => {

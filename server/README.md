@@ -10,10 +10,10 @@ The film pages stay plain files. Only this part needs a database.
 | `letterboxd.js` | Reads someone's public Letterboxd feed by username |
 | `members.js`, `members.py` | Reads the member list. `python server/members.py <spreadsheet>` makes it from the Naqaab Database, into `.private/`, which never goes into git |
 | `films.js`, `seed.js` | The film list for the vote, from `../data/movies.db` |
-| `panel.js` | Every address under `/api/admin`, for the admin panel. Its page is `../web/admin/` |
+| `panel.js` | Every address under `/api/admin`, for the admin panel. It also hands out the page itself, `../web/admin/`, to browsers of admins only |
 | `admin.js` | What the team runs: dates, members, counting, publishing, and making the superadmin |
 | `local.js`, `dev.js` | The same database and site on your own computer |
-| `../api/[action].js`, `../api/admin/[action].js` | Where Vercel starts all this |
+| `../api/[action].js`, `../api/admin/[action].js`, `../api/door.js` | Where Vercel starts all this |
 
 ## Try it on this computer
 
@@ -67,9 +67,9 @@ An error always comes as `{error: "words for the visitor"}`.
 
 ## The admin panel
 
-It is at `/admin`, and no page links to it. There is one superadmin. Other admins can only be board members (any position but Workcom and Mancom), and only the superadmin adds or removes them.
+It is at `/admin`, and no page links to it. For everyone but the admins that address does not exist: they get the same "Nothing plays here" page as for any wrong address, and so does every request to `/api/admin`. There is one superadmin. Other admins can only be board members (any position but Workcom and Mancom), and only the superadmin adds or removes them.
 
-1. **The first time.** `npm run admin superadmin <Naqaab ID> <name>` prints the end of a link. It works once, for 48 hours, and is for choosing a password. Nobody else may see it. Run it again if the password is ever lost.
+1. **The first time.** `npm run admin superadmin <Naqaab ID> <name>` prints a link. It works once, for 48 hours, and is for choosing a password. Nobody else may see it. Run it again if the password is ever lost.
 2. **Other admins.** On the Admins page: Make admin, then send them the link it shows. "New link" also ends their old password and signs them out.
 
 | | Admin | Superadmin |
@@ -79,6 +79,9 @@ It is at `/admin`, and no page links to it. There is one superadmin. Other admin
 | Correct the emails or position of an admin | no | yes |
 | Add and remove admins, change dates and weights, publish or take back results | no | yes |
 
+- **Who sees the page.** A browser gets a key (a cookie no script can read) when a good link is opened in it, and a new one at every sign-in. A key lasts 180 days. A browser that is signed in on the voting site with an admin's own account sees the page too. That only opens the door: the password is asked for all the same. Taking an admin away, a new link, or leaving the board ends their keys at once, and a changed password ends those of their other browsers. So on a new device an admin either signs in on the voting site with their PIN and goes to `/admin`, or needs a new link.
+- **Nobody can take an admin's account.** Friends know an admin's name, email and college, and no code is sent. So that account can only be joined or opened in a browser with the admin's key, or with the PIN they set. An admin should join from the browser they opened their link in, and add a PIN.
+- **What this is not.** The code is public on GitHub, so somebody can read there that an admin page exists. What keeps them out is the key and the password, not the secret address.
 - **The lock.** An admin signs in with an email from the member list and their own password of 12 characters or more, kept as a salted hash. The voting site's own sign-in opens nothing here. A session ends after 12 hours, or 3 hours without use. Who leaves the board is out at once. The database checks the session and the role again for every single request.
 - **The log.** Every change is written down in the same step: who, when, what it was before and after. Nobody can edit or empty it, and votes, deletions, dates and taking results back need a reason. When someone deletes their account, their details go from the log too.
 - **Votes** can be corrected after voting has closed as well, but not while the results are public. After a correction the panel asks for a new count before it publishes. Results only ever come from the votes; there is nothing to type them into.
