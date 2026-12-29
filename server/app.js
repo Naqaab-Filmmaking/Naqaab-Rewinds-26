@@ -6,14 +6,15 @@ import { COLLEGES, findCollege, MIT, YEARS } from "./colleges.js";
 import { fetchFeed, isStars } from "./letterboxd.js";
 
 const COOKIE = "rewind", DAYS = 30, MAX_BODY = 200_000;
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // The two kinds of email people can use. A Gmail name has 6 to 30 letters and numbers, which also catches typing mistakes.
 const GMAIL = /^([a-z0-9]+(?:\.[a-z0-9]+)*)(?:\+[a-z0-9._-]{1,40})?@(?:gmail|googlemail)\.com$/;
-const LEARNER = /^[a-z0-9]+(?:[._-][a-z0-9]+)*@learner\.manipal\.edu$/;
-const isGmail = (s) => { const n = GMAIL.exec(s)?.[1].replaceAll(".", "").length; return n >= 6 && n <= 30; };
+export const LEARNER = /^[a-z0-9]+(?:[._-][a-z0-9]+)*@learner\.manipal\.edu$/;
+export const isGmail = (s) => { const n = GMAIL.exec(s)?.[1].replaceAll(".", "").length; return n >= 6 && n <= 30; };
 // One Gmail account answers to many spellings: dots and "+anything" don't count. The same rule as email_key in supabase/migrations.
 const mailbox = (s) => { const [box, host] = s.split("@"), own = box.split("+")[0]; return host === "learner.manipal.edu" ? `${own}@${host}` : `${own.replaceAll(".", "")}@gmail.com`; };
-const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, REASONS = ["rude", "spoiler", "spam", "other"];
+export const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const REASONS = ["rude", "spoiler", "spam", "other"];
 // A profile picture: a JPEG that the browser has already cut to a small square. Its size is read from the file itself.
 function readFace(s) {
   must(typeof s === "string" && s.length <= 80_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(s), "That picture could not be read.");
@@ -24,10 +25,10 @@ function readFace(s) {
   }
   must(false, "That picture could not be read.");
 }
-const hash = (s) => createHash("sha256").update(s).digest("hex");
-const text = (v, max) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === "\n" || c === "\u200d" || c === "\u200c" ? c : "")).trim().slice(0, max) : "");
-const line = (v, max) => text(v, max * 2).replace(/\s+/g, " ").slice(0, max);
-const must = (ok, message) => { if (!ok) throw new Stop(400, message); };
+export const hash = (s) => createHash("sha256").update(s).digest("hex");
+export const text = (v, max) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === "\n" || c === "\u200d" || c === "\u200c" ? c : "")).trim().slice(0, max) : "");
+export const line = (v, max) => text(v, max * 2).replace(/\s+/g, " ").slice(0, max);
+export const must = (ok, message) => { if (!ok) throw new Stop(400, message); };
 const slugs = (list) => list.every((s) => typeof s === "string" && s.length <= 200 && SLUG.test(s));
 
 // A PIN is four digits, and only its salted hash is kept.
@@ -35,7 +36,7 @@ const PIN = /^[0-9]{4}$/, EASY = (s) => /^(.)\1+$/.test(s) || "01234567890".incl
 const lockPin = async (pin, salt = randomBytes(16).toString("base64url")) => `${salt}.${(await derive(pin, salt, 32)).toString("base64url")}`;
 const samePin = async (pin, kept) => { const a = Buffer.from(await lockPin(pin, kept.split(".")[0])), b = Buffer.from(kept); return a.length === b.length && timingSafeEqual(a, b); };
 
-async function limit(key, most, secs, words = "That was a lot at once. Wait a minute and try again.") {
+export async function limit(key, most, secs, words = "That was a lot at once. Wait a minute and try again.") {
   if (!(await rpc("under_limit", { key, most, secs }))) throw new Stop(429, words);
 }
 function sessionOf(request) {
@@ -73,6 +74,8 @@ const GET = {
   },
   // How many people here watched each film, in steps of 5. The page uses it to guess what else someone saw.
   seen: async () => ({ body: await rpc("seen_counts"), cache: "public, s-maxage=300, stale-while-revalidate=600" }),
+  // Corrections the team made to films since the pages were built.
+  fixes: async () => ({ body: await rpc("film_changes"), cache: "public, s-maxage=60, stale-while-revalidate=300" }),
   wrap: async (request) => { const { id } = await me(request); await limit(`wrap:${id}`, 30, 60); return { body: await rpc("my_wrap", { person: id }) }; },
   results: async () => {
     const results = await rpc("published_results");
@@ -197,12 +200,11 @@ async function readForm(request) {
   return form;
 }
 
-export async function handle(request) {
+/** Runs one address and turns whatever comes of it into an answer. Also used by panel.js. */
+export async function reply(request, work) {
   const answer = (status, body, headers = {}) => Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
   try {
-    const name = new URL(request.url).pathname.replace(/^\/api\//, ""), routes = { GET, POST }[request.method], route = routes && Object.hasOwn(routes, name) ? routes[name] : null;
-    if (!route) return answer(404, { error: "There is nothing here." });
-    const { body, raw, cache, headers } = await route(request, request.method === "POST" ? await readForm(request) : undefined);
+    const { body, raw, cache, headers } = await work(() => readForm(request));
     if (raw) return new Response(raw, { headers: { "Cache-Control": cache, "X-Content-Type-Options": "nosniff", ...headers } });
     return answer(200, body, { ...(cache && { "Cache-Control": cache }), ...headers });
   } catch (e) {
@@ -211,3 +213,8 @@ export async function handle(request) {
     return answer(500, { error: "Something went wrong on our side. Nothing was saved. Please try again." });
   }
 }
+export const handle = (request) => reply(request, async (form) => {
+  const name = new URL(request.url).pathname.replace(/^\/api\//, ""), routes = { GET, POST }[request.method], route = routes && Object.hasOwn(routes, name) ? routes[name] : null;
+  if (!route) throw new Stop(404, "There is nothing here.");
+  return route(request, request.method === "POST" ? await form() : undefined);
+});

@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "node server/dev.js",
-    "test": "node --test tests/voting.test.js",
+    "test": "node --test tests/voting.test.js tests/admin.test.js",
     "admin": "node server/admin.js",
     "seed": "node server/seed.js"
   },

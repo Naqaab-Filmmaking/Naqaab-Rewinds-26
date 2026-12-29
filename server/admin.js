@@ -13,9 +13,11 @@
 //   npm run admin keep <review>             nothing wrong with it: drops it from the reports
 //   npm run admin remove-face <review>      take away the profile picture of whoever wrote it
 //   npm run admin no-pin <email>            takes away the PIN of somebody who forgot it. Make sure it is really them
+//   npm run admin superadmin <Naqaab ID> <name>   makes the one superadmin of the admin panel and prints a link to choose a password. Run it again for a new link
 //   npm run admin prize <review> <1-3>      give a review a prize; shown with the results
 //   npm run admin count                     count the votes, once voting has closed, and show the winners
 //   npm run admin publish                   let everyone see the results. This makes them final
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { rpc } from "./db.js";
@@ -53,7 +55,12 @@ const JOBS = {
     console.log(`Opens ${ist(s.opens_at)}, closes ${ist(s.closes_at)}. ${s.open ? "Voting is open." : "Voting is not open."} Results ${s.published ? "are" : "are not"} public.`);
     for (const t of ["films", "member_emails", "people", "ratings", "picks", "reviews"]) console.log(`${t}: ${(await table(`${t}?select=*&limit=1`, "GET", undefined, "count=exact")).total}`);
   },
-  async films() { const { films, people } = readFilms(); await send("films", films, "slug"); await send("film_people", people, "film,job,name"); },
+  async films() { const { films, people } = readFilms(); await send("films", films, "slug"); await send("film_people", people, "film,job,name"); console.log(`${(await rpc("apply_film_fixes")).films} films keep the corrections made in the admin panel.`); },
+  async superadmin() {
+    const again = rest.at(-1) === "replace", name = rest.slice(1, again ? -1 : undefined).join(" "), code = randomBytes(32).toString("base64url"); if (!name) throw new Error("Give the Naqaab ID and the name: npm run admin superadmin NQ0001 Asha");
+    const r = await rpc("make_superadmin", { member: rest[0], name, replace: again, invite: createHash("sha256").update(code).digest("hex") });
+    console.log(`${r.name} is the superadmin. This link works once, for 48 hours. Open it on the site and choose a password. Don't show it to anyone:\n\n  <the site's address>/admin#welcome=${code}\n`);
+  },
   async members() {
     const r = await rpc("set_members", { members: readMembers(await readFile(rest[0], "utf8")) });
     console.log(`${r.members} members with ${r.emails} emails. ${r.joined} of them have joined.`);

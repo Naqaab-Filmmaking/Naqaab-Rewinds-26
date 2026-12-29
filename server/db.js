@@ -7,7 +7,7 @@ export const use = (call) => (local = call);
 export class Stop extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
-const STATUS = { closed: 403, taken: 409, unknown: 404, invalid: 400, forbidden: 403 };
+const STATUS = { signin: 401, closed: 403, taken: 409, unknown: 404, invalid: 400, forbidden: 403 };
 /** The database says "invalid: Please check…". Anything else is a fault of ours, and its words stay in the log. */
 export function explain(message) {
   const [, kind, words] = /^(\w+): ([\s\S]+)$/.exec(message ?? "") ?? [];

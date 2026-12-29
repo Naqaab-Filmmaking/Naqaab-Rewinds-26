@@ -10,13 +10,16 @@ The film pages stay plain files. Only this part needs a database.
 | `letterboxd.js` | Reads someone's public Letterboxd feed by username |
 | `members.js`, `members.py` | Reads the member list. `python server/members.py <spreadsheet>` makes it from the Naqaab Database, into `.private/`, which never goes into git |
 | `films.js`, `seed.js` | The film list for the vote, from `../data/movies.db` |
-| `admin.js` | What the team runs: dates, members, counting, publishing |
+| `panel.js` | Every address under `/api/admin`, for the admin panel. Its page is `../web/admin/` |
+| `admin.js` | What the team runs: dates, members, counting, publishing, and making the superadmin |
 | `local.js`, `dev.js` | The same database and site on your own computer |
-| `../api/[action].js` | Where Vercel starts all this |
+| `../api/[action].js`, `../api/admin/[action].js` | Where Vercel starts all this |
 
 ## Try it on this computer
 
-Once: `npm install`. Then `npm run dev` and open http://localhost:8027. Voting is always open there, and nothing leaves the computer. `npm test` goes through the whole vote in about 15 seconds.
+Once: `npm install`. Then `npm run dev` and open http://localhost:8027. Voting is always open there, and nothing leaves the computer. `npm test` goes through the whole vote and the admin panel in about half a minute.
+
+For the admin panel on this computer, put `{"member": "NQ0001", "name": "Asha"}` into `.private/local-admin.json`. The next start writes the link to choose a password into `.private/local-admin-link.txt`.
 
 ## Put it live
 
@@ -50,6 +53,7 @@ After a change to the films, send the list again with `npm run admin films`: a f
 | `POST /api/letterboxd` | `{username}`, or `{films: [{title, year, stars}]}` from an export, with 0 stars for a film that was only marked as watched. Answers with the matches and saves nothing |
 | `GET /api/wrap` | Their movie wrap and Theatre Twin |
 | `POST /api/forget` | Deletes them and everything they gave, while voting is open |
+| `GET /api/fixes` | What the team corrected on films since the pages were built |
 | `GET /api/results` | The results, once published. With titles, posters and the prize reviews, so the Naqaab website needs only this one |
 
 An error always comes as `{error: "words for the visitor"}`.
@@ -60,6 +64,26 @@ An error always comes as `{error: "words for the visitor"}`.
 - No code is sent, so an email isn't proof of who someone is. To get back in on another device they enter the same name and college too, and at MIT Manipal the year of study, and can try 10 times in 10 minutes. A shorter name counts (Asha for Asha Rao), another name, college or year doesn't, and the answer never says which one was wrong. With `back: true` ("I have been here before") nobody new is made: an email nobody joined with gets a 404, so someone who types their other email doesn't end up with a second, empty account. The branch isn't asked again. If someone can't remember what they entered, `npm run admin people` shows it.
 - **An optional PIN.** Anyone can add four digits in their profile. Only then, and only after every other detail was right, a new device asks for it: ten tries a day. It is kept as a salted hash, and very easy ones (1111, 1234) are refused. Someone who forgot it changes it on a device where they are signed in, or the team takes it away with `npm run admin no-pin <email>`, after making sure it is really them.
 - The member list is a CSV with one person per line: Naqaab ID, position and any of their emails. The position is a badge on their profile, on My Rewind and beside their reviews, where everyone sees it: Naqaab Workcomm, Naqaab Mancomm, or for the board what they do, such as Naqaab President. Both emails lead to the same account, so a member has one ballot. Send the list again whenever it changes: people who already joined are marked too.
+
+## The admin panel
+
+It is at `/admin`, and no page links to it. There is one superadmin. Other admins can only be board members (any position but Workcom and Mancom), and only the superadmin adds or removes them.
+
+1. **The first time.** `npm run admin superadmin <Naqaab ID> <name>` prints the end of a link. It works once, for 48 hours, and is for choosing a password. Nobody else may see it. Run it again if the password is ever lost.
+2. **Other admins.** On the Admins page: Make admin, then send them the link it shows. "New link" also ends their old password and signs them out.
+
+| | Admin | Superadmin |
+|---|---|---|
+| See everything, save lists as CSV | yes | yes |
+| Correct people, votes, films, reviews and members, give prizes, count | yes | yes |
+| Correct the emails or position of an admin | no | yes |
+| Add and remove admins, change dates and weights, publish or take back results | no | yes |
+
+- **The lock.** An admin signs in with an email from the member list and their own password of 12 characters or more, kept as a salted hash. The voting site's own sign-in opens nothing here. A session ends after 12 hours, or 3 hours without use. Who leaves the board is out at once. The database checks the session and the role again for every single request.
+- **The log.** Every change is written down in the same step: who, when, what it was before and after. Nobody can edit or empty it, and votes, deletions, dates and taking results back need a reason. When someone deletes their account, their details go from the log too.
+- **Votes** can be corrected after voting has closed as well, but not while the results are public. After a correction the panel asks for a new count before it publishes. Results only ever come from the votes; there is nothing to type them into.
+- **Films.** A corrected name takes its votes along. Corrections show on the site within a few minutes, stay when the film list is sent again, and can all be put back.
+- **Members.** `npm run admin members` replaces the whole list, so put changes made in the panel into the CSV first (Save as CSV on that page shows them).
 
 ## Public reviews
 

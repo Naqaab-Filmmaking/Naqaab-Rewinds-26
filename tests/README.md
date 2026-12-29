@@ -9,4 +9,6 @@ Run these in the main folder after an update or a change. Each takes about a min
 | `python tests/search.py` | Searches in whole sentences, compared with the database |
 | `python tests/taste.py` | The similar films, and that nothing else of the model reaches the site |
 
+`npm test` checks the vote (`voting.test.js`) and the admin panel (`admin.test.js`) on a database of its own.
+
 They only read. A line that starts with `FAILED` names the check and what was found instead.

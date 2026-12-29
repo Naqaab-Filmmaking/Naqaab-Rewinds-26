@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const num = x => x.toLocaleString('en-IN'), names = (k, a) => a.map(i => D[k][i]);
 
 // Links are stored without the parts every link shares; "~" stands for the film's own title.
-const own = i => T[i].replace(/ /g, '_'), enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+const first = new Map, own = i => (first.get(i) ?? T[i]).replace(/ /g, '_'), enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 // The best-known films have a light poster and a still here on our own site (pipeline/wall.py), so what people see first never waits for another one.
 const OWN = new Set(D.own), ownArt = (i, c = '') => `assets/own/${slug(i)}${c}.webp`, uncut = i => !TINT[i].endsWith('!');
 // A poster in one of three sizes: 0 is the light copy (300 px wide), 1 is 500 px and 2 is 780 px. Wikipedia has only a light copy and the original file.
@@ -529,7 +529,34 @@ function similar(i) {
   });
 }
 // Cast, director, screenplay, story, music, and the synopsis where it is our own. 25 films to a file.
-async function crew(i) { const n = Math.floor(i / FEW); await extra(`film/${n}.js`); return window.CREW[n][i % FEW] || []; }
+async function crew(i) { const n = Math.floor(i / FEW); await extra(`film/${n}.js`); return recast(i, window.CREW[n][i % FEW] || []); }
+// What the team corrected since these pages were built (the admin panel). It comes after the first screen, and without it everything still works.
+const fixes = new Map, recasts = new Set, facetId = (k, v) => { const n = D[k].indexOf(v); return n < 0 ? D[k].push(v) - 1 : n; };
+function recast(i, c) {
+  if (!fixes.has(i) || recasts.has(c)) return c; recasts.add(c);
+  for (const {job, was, name} of fixes.get(i).people ?? []) {
+    const lists = NEEDS[job], has = s => s.split('|')[0] === was;
+    if (was && name) for (const k of lists) c[k] = (c[k] || []).map(s => { if (!has(s)) return s; const p = person(s); return `${name}|${p.at}|${p.as}`; });
+    else if (was) for (const k of lists) c[k] = (c[k] || []).filter(s => !has(s));
+    else { for (let k = 0; k <= lists[0]; k++) c[k] ||= []; if (!lists.some(k => (c[k] || []).some(s => s.split('|')[0] === name))) c[lists[0]].push(name); }
+  }
+  return c;
+}
+async function corrected() {
+  let all; try { const r = await fetch('/api/fixes'); if (!r.ok) return; all = await r.json(); } catch { return; }
+  for (const [s, f] of Object.entries(all)) {
+    const i = where.get(s); if (i === undefined) continue; fixes.set(i, f);
+    if (f.title) { SLUG[i] = s; first.set(i, T[i]); T[i] = f.title; }
+    if (f.languages) LI[i] = f.languages.map(v => facetId('langs', v)); if (f.genres) GI[i] = f.genres.map(v => facetId('genres', v));
+    if ('poster' in f) { IMG[i] = f.poster ?? ''; OWN.delete(i); }
+    if ('out_on' in f) DATE[i] = f.out_on?.startsWith('2026') ? f.out_on.slice(5).replace('-', '') : '';   // No date, or another year: it can't be rated.
+    for (const {job, was, name} of f.people ?? []) if (job === 'director') { const d = DIR[i] ? DIR[i].split(', ') : []; DIR[i] = (was ? d.map(x => x === was ? name : x) : [...d, name]).filter(Boolean).join(', '); }
+  }
+  if (!fixes.size) return;
+  if (fixes.has(openFilm)) fillFilm(openFilm);
+  if (filedTo) { IX = undefined; filedTo = 0; len = 1; post.clear(); idle(slice); }
+  for (const li of document.querySelectorAll('li')) { const f = fixes.get(li.i); if (!f) continue; const n = li.querySelector('.name'), m = li.querySelector('.poster img'); if (n && f.title) n.textContent = f.title; if (m?.getAttribute('src') && f.poster) m.src = art(li.i); }
+}
 // Stills from the trailers. The black bars that some of them have are cut off by making the picture a little larger than its frame.
 const shot = (v, big, s, full) => `<img alt="" loading="lazy" decoding="async" draggable="false" src="https://i.ytimg.com/vi/${v}/${full ? (big ? 'maxres' : 'sd') : 'mq'}${s[0]}.jpg"${+s.slice(1) ? ` style="transform:scale(${(1 / (1 - .02 * s.slice(1)) + .01).toFixed(3)})"` : ''}>`;
 function pictures(i, list) {
@@ -737,7 +764,7 @@ buildChips(); sync(true);
 for (const li of list.children) { const m = li.querySelector('img[src]'); if (m) m.complete && !m.naturalWidth ? m.dispatchEvent(new Event('error')) : race(m, li.i), finer(m, li.i); }
 // The search index is built in the gaps between frames, so the first search is instant and scrolling never waits for it.
 const idle = window.requestIdleCallback || (f => setTimeout(() => { const t = performance.now(); f({timeRemaining: () => 8 - performance.now() + t}); }, 50));
-const slice = d => { if (IX) return; file(() => d.timeRemaining() > 2); idle(filedTo < N ? slice : index); }; opening.ended.then(() => idle(slice));
+const slice = d => { if (IX) return; file(() => d.timeRemaining() > 2); idle(filedTo < N ? slice : index); }; opening.ended.then(() => idle(slice)); setTimeout(corrected, 300);
 // The opening waits until it is known who is here, so the right screen is behind the title.
 opening.play(begin().catch(e => console.error(e)));
 }

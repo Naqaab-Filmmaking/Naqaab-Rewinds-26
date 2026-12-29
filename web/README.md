@@ -102,6 +102,10 @@ The page keeps what it last showed on the device (`remember` and `resume` in `vo
 
 `python pipeline/icon.py "path to NQ Logo Transparent White.png"` makes the picture on the browser tab.
 
+## The admin panel
+
+`admin/` is a page of its own at `/admin`, with its own styles and script. `python pipeline/admin.py` copies it into `site/`; `build.py` does that too. Film corrections made there reach the public page through `corrected()` in `app.js`. How it is locked is in `../server/README.md`.
+
 ## Rules this site keeps
 
 - Phones first. Everything that can be tapped is at least 44 pixels high.

@@ -1,7 +1,7 @@
 """Merge every cached source into data/movies.db (SQLite) and site/index.html (the files in web/ with the data put inside them)."""
 import sys, json, re, base64, hashlib, html, shutil, difflib, sqlite3, datetime, pathlib, unicodedata, collections, urllib.parse
 sys.path.insert(0, str(pathlib.Path(__file__).parent)); sys.stdout.reconfigure(encoding="utf8")
-import lists, credits, people as crew
+import admin, lists, credits, people as crew
 ROOT = pathlib.Path(__file__).parent.parent; C = ROOT / "data" / "cache"; TODAY = datetime.date.today().isoformat(); YEAR = "2026"
 load = lambda n: json.loads((C / n).read_text(encoding="utf8")) if (C / n).exists() else {}
 
@@ -445,7 +445,7 @@ for k in parts: assert page.count(k) == 1, k
 # The data goes inside the page, so index.html works on its own, wherever it is opened or hosted.
 (ROOT / "site" / "index.html").write_text(guard(re.sub("|".join(map(re.escape, parts)), lambda m: parts[m[0]], page)), encoding="utf8", newline="\n")
 shutil.rmtree(ROOT / "site" / "assets", ignore_errors=True); shutil.copytree(ROOT / "web" / "assets", ROOT / "site" / "assets")   # Pictures and the title font.
-publish.site(TASTE, [f.slug for f in page_rows]); publish.watch([f.slug for f in page_rows]); crew.site(PEOPLE, [f.slug for f in page_rows], {f.slug: f.langs for f in page_rows})
+admin.site(); publish.site(TASTE, [f.slug for f in page_rows]); publish.watch([f.slug for f in page_rows]); crew.site(PEOPLE, [f.slug for f in page_rows], {f.slug: f.langs for f in page_rows})
 
 print("movies", len(films), "| posters", sum(bool(f.poster) for f in films), "|", dict(collections.Counter(f.status for f in films)))
 by_hand = {"synopses.json": PEOPLE["texts"], "details.json": credits.DETAILS, "fixes.json, short_films": FIX["short_films"], "names.json": {m[1] for k in credits.SPELT if (m := re.match(r"([a-z0-9-]+): ", k))}}

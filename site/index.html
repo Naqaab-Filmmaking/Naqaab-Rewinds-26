@@ -6,7 +6,7 @@
 <title>Naqaab Rewinds'26</title>
 <meta name="description" content="Rate every film you watched this year, pick your winners, write reviews and get your own movie wrap. By Naqaab, the film club of MIT Manipal.">
 <meta name="theme-color" content="#08080a">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-zss7jm2prBcquSw3sWZFJKgBDj74LYTEsvndAcRZ/Tc=' 'sha256-VPEdHNtfP364X8HMrNoeMu8v7KCdx+DvlXMG8HBdlZ0=' 'sha256-yyVZnOph8Qj1KuVuckR7E53XBdLrjPmwTJViQ/q7Wgo=' 'sha256-Y9/26X/C9iomPKfRO06D0uxyd/qHBR6OvtTpW0PAiQA='; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self' https://v3-cinemeta.strem.io https://cinemeta-live.strem.io https://en.wikipedia.org; form-action 'self'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-zss7jm2prBcquSw3sWZFJKgBDj74LYTEsvndAcRZ/Tc=' 'sha256-VPEdHNtfP364X8HMrNoeMu8v7KCdx+DvlXMG8HBdlZ0=' 'sha256-yyVZnOph8Qj1KuVuckR7E53XBdLrjPmwTJViQ/q7Wgo=' 'sha256-g9XgiA1HE76K5OPlsqCVu9oeUIOb/6/5MJp5J0NrRuM='; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self' https://v3-cinemeta.strem.io https://cinemeta-live.strem.io https://en.wikipedia.org; form-action 'self'; base-uri 'none'">
 <link rel="preconnect" href="https://live.metahub.space">
 <link rel="preconnect" href="https://images.metahub.space">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
@@ -610,7 +610,7 @@ const ids = a => a.map(s => s ? s.split(',').map(Number) : []), LI = ids(L), CI 
 const still = matchMedia('(prefers-reduced-motion:reduce)'), wide = matchMedia('(min-width:720px)');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = x => x.toLocaleString('en-IN'), names = (k, a) => a.map(i => D[k][i]);
-const own = i => T[i].replace(/ /g, '_'), enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+const first = new Map, own = i => (first.get(i) ?? T[i]).replace(/ /g, '_'), enc = s => encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 const OWN = new Set(D.own), ownArt = (i, c = '') => `assets/own/${slug(i)}${c}.webp`, uncut = i => !TINT[i].endsWith('!');
 const art = (i, full) => { const s = IMG[i]; if (!full && OWN.has(i) && uncut(i)) return ownArt(i, '-p'); if (!s || s.startsWith('https:')) return s.replace(/\?w=\d+$/, '?w=' + [300, 500, 780][+full || 0]);
 if (s === '+' || s === '@') return `https://${s === '+' ? 'live' : 'images'}.metahub.space/poster/${['small', 'medium', 'large'][+full || 0]}/tt${IMDB[i]}/img`;
@@ -1069,7 +1069,33 @@ box.innerHTML = `<h3>Similar films</h3><ul>${a.map(x => `<li><a class="card" hre
 box.querySelectorAll('li').forEach((li, k) => { li.i = a[k]; }); rails(box);
 });
 }
-async function crew(i) { const n = Math.floor(i / FEW); await extra(`film/${n}.js`); return window.CREW[n][i % FEW] || []; }
+async function crew(i) { const n = Math.floor(i / FEW); await extra(`film/${n}.js`); return recast(i, window.CREW[n][i % FEW] || []); }
+const fixes = new Map, recasts = new Set, facetId = (k, v) => { const n = D[k].indexOf(v); return n < 0 ? D[k].push(v) - 1 : n; };
+function recast(i, c) {
+if (!fixes.has(i) || recasts.has(c)) return c; recasts.add(c);
+for (const {job, was, name} of fixes.get(i).people ?? []) {
+const lists = NEEDS[job], has = s => s.split('|')[0] === was;
+if (was && name) for (const k of lists) c[k] = (c[k] || []).map(s => { if (!has(s)) return s; const p = person(s); return `${name}|${p.at}|${p.as}`; });
+else if (was) for (const k of lists) c[k] = (c[k] || []).filter(s => !has(s));
+else { for (let k = 0; k <= lists[0]; k++) c[k] ||= []; if (!lists.some(k => (c[k] || []).some(s => s.split('|')[0] === name))) c[lists[0]].push(name); }
+}
+return c;
+}
+async function corrected() {
+let all; try { const r = await fetch('/api/fixes'); if (!r.ok) return; all = await r.json(); } catch { return; }
+for (const [s, f] of Object.entries(all)) {
+const i = where.get(s); if (i === undefined) continue; fixes.set(i, f);
+if (f.title) { SLUG[i] = s; first.set(i, T[i]); T[i] = f.title; }
+if (f.languages) LI[i] = f.languages.map(v => facetId('langs', v)); if (f.genres) GI[i] = f.genres.map(v => facetId('genres', v));
+if ('poster' in f) { IMG[i] = f.poster ?? ''; OWN.delete(i); }
+if ('out_on' in f) DATE[i] = f.out_on?.startsWith('2026') ? f.out_on.slice(5).replace('-', '') : '';   // No date, or another year: it can't be rated.
+for (const {job, was, name} of f.people ?? []) if (job === 'director') { const d = DIR[i] ? DIR[i].split(', ') : []; DIR[i] = (was ? d.map(x => x === was ? name : x) : [...d, name]).filter(Boolean).join(', '); }
+}
+if (!fixes.size) return;
+if (fixes.has(openFilm)) fillFilm(openFilm);
+if (filedTo) { IX = undefined; filedTo = 0; len = 1; post.clear(); idle(slice); }
+for (const li of document.querySelectorAll('li')) { const f = fixes.get(li.i); if (!f) continue; const n = li.querySelector('.name'), m = li.querySelector('.poster img'); if (n && f.title) n.textContent = f.title; if (m?.getAttribute('src') && f.poster) m.src = art(li.i); }
+}
 const shot = (v, big, s, full) => `<img alt="" loading="lazy" decoding="async" draggable="false" src="https://i.ytimg.com/vi/${v}/${full ? (big ? 'maxres' : 'sd') : 'mq'}${s[0]}.jpg"${+s.slice(1) ? ` style="transform:scale(${(1 / (1 - .02 * s.slice(1)) + .01).toFixed(3)})"` : ''}>`;
 function pictures(i, list) {
 const box = film.querySelector('.stills'), a = (list || '').split(';').filter(Boolean).flatMap(x => { const [v, big, ...s] = x.split(','); return s.map(s => [v, +big, s]); }); if (!a.length) return; box.hidden = false;
@@ -1999,7 +2025,7 @@ done.known = Array.from({length: N}, (_, i) => i); counted = N;
 buildChips(); sync(true);
 for (const li of list.children) { const m = li.querySelector('img[src]'); if (m) m.complete && !m.naturalWidth ? m.dispatchEvent(new Event('error')) : race(m, li.i), finer(m, li.i); }
 const idle = window.requestIdleCallback || (f => setTimeout(() => { const t = performance.now(); f({timeRemaining: () => 8 - performance.now() + t}); }, 50));
-const slice = d => { if (IX) return; file(() => d.timeRemaining() > 2); idle(filedTo < N ? slice : index); }; opening.ended.then(() => idle(slice));
+const slice = d => { if (IX) return; file(() => d.timeRemaining() > 2); idle(filedTo < N ? slice : index); }; opening.ended.then(() => idle(slice)); setTimeout(corrected, 300);
 opening.play(begin().catch(e => console.error(e)));
 }
 </script>
