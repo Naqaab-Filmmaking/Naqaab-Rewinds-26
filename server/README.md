@@ -34,7 +34,8 @@ After a change to the films, send the list again with `npm run admin films`: a f
 |---|---|
 | `GET /api/status` | Dates, awards, colleges and years |
 | `GET /api/me` | Who is signed in, with their ratings, ballot and reviews |
-| `POST /api/join` | `{name, email, college, otherCollege?, year?, branch?, twinOk?}`. Joins, or signs in again when the email is known and the name and college match (`back: true`) |
+| `POST /api/join` | `{name, email, college, otherCollege?, year?, branch?, twinOk?}`. Joins, or signs in again when the email is known and the name and college match (`back: true`). Someone who set a PIN gets `{joined: false, pin: true}` first, and is let in when the same request comes again with `pin` |
+| `POST /api/pin` | `{pin: "4821"}` sets or changes their PIN for new devices, an empty one takes it away |
 | `POST /api/signout` | Signs out on this device |
 | `POST /api/twin` | `{ok: true}`: may their Theatre Twin see their name? |
 | `POST /api/face` | `{picture}`: their profile picture, a square JPEG in base64 that the page has already made small. Empty takes it away |
@@ -57,6 +58,7 @@ An error always comes as `{error: "words for the visitor"}`.
 
 - An email is a Gmail (`@gmail.com`) or a learner ID (`@learner.manipal.edu`). Dots and capitals in a Gmail make no difference: it is still one person.
 - No code is sent, so an email isn't proof of who someone is. To get back in on another device they enter the same name and college too, and at MIT Manipal the year of study, and can try 10 times in 10 minutes. A shorter name counts (Asha for Asha Rao), another name, college or year doesn't, and the answer never says which one was wrong. With `back: true` ("I have been here before") nobody new is made: an email nobody joined with gets a 404, so someone who types their other email doesn't end up with a second, empty account. The branch isn't asked again. If someone can't remember what they entered, `npm run admin people` shows it.
+- **An optional PIN.** Anyone can add four digits in their profile. Only then, and only after every other detail was right, a new device asks for it: ten tries a day. It is kept as a salted hash, and very easy ones (1111, 1234) are refused. Someone who forgot it changes it on a device where they are signed in, or the team takes it away with `npm run admin no-pin <email>`, after making sure it is really them.
 - The member list is a CSV with one person per line: Naqaab ID, position and any of their emails. The position is a badge on their profile, on My Rewind and beside their reviews, where everyone sees it: Naqaab Workcomm, Naqaab Mancomm, or for the board what they do, such as Naqaab President. Both emails lead to the same account, so a member has one ballot. Send the list again whenever it changes: people who already joined are marked too.
 
 ## Public reviews

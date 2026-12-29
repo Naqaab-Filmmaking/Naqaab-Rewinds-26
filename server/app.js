@@ -1,5 +1,6 @@
 // Every address under /api. It checks what comes in; the rules of the vote themselves are in supabase/migrations.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { rpc, Stop } from "./db.js";
 import { COLLEGES, findCollege, MIT, YEARS } from "./colleges.js";
 import { fetchFeed, isStars } from "./letterboxd.js";
@@ -29,8 +30,13 @@ const line = (v, max) => text(v, max * 2).replace(/\s+/g, " ").slice(0, max);
 const must = (ok, message) => { if (!ok) throw new Stop(400, message); };
 const slugs = (list) => list.every((s) => typeof s === "string" && s.length <= 200 && SLUG.test(s));
 
-async function limit(key, most, secs) {
-  if (!(await rpc("under_limit", { key, most, secs }))) throw new Stop(429, "That was a lot at once. Wait a minute and try again.");
+// A PIN is four digits, and only its salted hash is kept.
+const PIN = /^[0-9]{4}$/, EASY = (s) => /^(.)\1+$/.test(s) || "01234567890".includes(s) || "09876543210".includes(s), derive = promisify(scrypt);
+const lockPin = async (pin, salt = randomBytes(16).toString("base64url")) => `${salt}.${(await derive(pin, salt, 32)).toString("base64url")}`;
+const samePin = async (pin, kept) => { const a = Buffer.from(await lockPin(pin, kept.split(".")[0])), b = Buffer.from(kept); return a.length === b.length && timingSafeEqual(a, b); };
+
+async function limit(key, most, secs, words = "That was a lot at once. Wait a minute and try again.") {
+  if (!(await rpc("under_limit", { key, most, secs }))) throw new Stop(429, words);
 }
 function sessionOf(request) {
   const token = /(?:^|;\s*)rewind=([\w-]{43})(?:;|$)/.exec(request.headers.get("cookie") ?? "")?.[1];
@@ -87,8 +93,16 @@ const POST = {
     must(!mit || YEARS.includes(year), "Choose your year of study.");
     must(!mit || back || branch.length >= 2, "Enter your branch.");
     await limit(`email:${hash(mailbox(email)).slice(0, 24)}`, 10, 600);   // so nobody can keep guessing the name behind an email
-    const token = randomBytes(32).toString("base64url");
-    const joined = await rpc("join_rewind", { back, name, email, college: college?.name ?? typed, mahe: !!college?.mahe || learner, year, branch, twin_ok: form.twinOk !== false, session: hash(token) });
+    const token = randomBytes(32).toString("base64url"), enter = (proof) => rpc("join_rewind", { proof, back, name, email, college: college?.name ?? typed, mahe: !!college?.mahe || learner, year, branch, twin_ok: form.twinOk !== false, session: hash(token) });
+    let joined = await enter();
+    if (joined.pin) {   // Everything else was right, and this person set a PIN.
+      if (form.pin === undefined) return { body: { joined: false, pin: true } };
+      must(typeof form.pin === "string" && PIN.test(form.pin), "Enter your 4-digit PIN.");
+      await limit(`pin:${joined.id}`, 10, 86400, "Too many tries with the PIN. Try again tomorrow, or change the PIN on a device where you are signed in.");
+      if (!(await samePin(form.pin, joined.pin))) throw new Stop(403, "That is not the right PIN.");
+      joined = await enter(joined.pin);
+      if (joined.pin) throw new Stop(403, "That is not the right PIN.");   // It was changed at this very moment.
+    }
     return { body: { joined: true, back: joined.back }, headers: { "Set-Cookie": cookie(token, DAYS * 86400, request) } };
   },
   async ratings(request, form) {
@@ -143,6 +157,14 @@ const POST = {
     must(typeof form.ok === "boolean", "Yes or no?");
     await limit(`twin:${id}`, 30, 60);
     return { body: await rpc("save_twin_choice", { person: id, twin_ok: form.ok }) };
+  },
+  // An optional PIN for signing in on other devices, or an empty one to take it away.
+  async pin(request, form) {
+    const { id } = await me(request);
+    must(form.pin === "" || (typeof form.pin === "string" && PIN.test(form.pin)), "Enter 4 digits.");
+    must(!form.pin || !EASY(form.pin), "That one is easy to guess. Pick another.");
+    await limit(`pinset:${id}`, 10, 600);
+    return { body: await rpc("save_pin", { person: id, pin: form.pin ? await lockPin(form.pin) : null }) };
   },
   // Their picture, or an empty one to take it away.
   async face(request, form) {

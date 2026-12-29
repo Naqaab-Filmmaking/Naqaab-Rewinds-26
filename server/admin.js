@@ -12,6 +12,7 @@
 //   npm run admin show <review>             put it back
 //   npm run admin keep <review>             nothing wrong with it: drops it from the reports
 //   npm run admin remove-face <review>      take away the profile picture of whoever wrote it
+//   npm run admin no-pin <email>            takes away the PIN of somebody who forgot it. Make sure it is really them
 //   npm run admin prize <review> <1-3>      give a review a prize; shown with the results
 //   npm run admin count                     count the votes, once voting has closed, and show the winners
 //   npm run admin publish                   let everyone see the results. This makes them final
@@ -74,6 +75,7 @@ const JOBS = {
   async people() { const r = await all("people?select=name,email,college,mahe,year,branch,member,joined_at,ratings!ratings_person_fkey(count),reviews!reviews_person_fkey(count)&order=id"); await csv("people.csv", ["Name", "Email", "College", "MAHE", "Year", "Branch", "Naqaab member", "Joined", "Films rated", "Reviews"], r.map((p) => [p.name, p.email, p.college, p.mahe ? "yes" : "", p.year, p.branch, p.member ? "yes" : "", p.joined_at, p.ratings[0].count, p.reviews[0].count])); },
   async reviews() { const r = await all("reviews?select=id,film,body,hidden,prize,people!reviews_person_fkey(name,college,mahe,year,branch),review_likes(count)&order=film,id"); await csv("reviews.csv", ["ID", "Film", "Name", "College", "MAHE", "Year", "Branch", "Review", "Likes", "Hidden", "Prize"], r.map((x) => [x.id, x.film, x.people.name, x.people.college, x.people.mahe ? "yes" : "", x.people.year, x.people.branch, x.body, x.review_likes[0].count, x.hidden ? "yes" : "", x.prize])); },
   async "remove-face"() { await rpc("remove_face", { review: rest[0] }); console.log("Done. The picture is gone. Browsers that already showed it may keep it for a day."); },
+  async "no-pin"() { console.log((await rpc("clear_pin", { email: rest[0] ?? "" })).cleared ? "Done. They can sign in without a PIN now." : "Nobody with that email has a PIN."); },
   hide: () => judge("hide"), show: () => judge("show"), keep: () => judge("keep"),
   async count() {
     const r = await rpc("count_votes");

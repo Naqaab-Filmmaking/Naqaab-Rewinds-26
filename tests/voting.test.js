@@ -126,6 +126,28 @@ test("a sign-in ends after 30 days, on the server too", async () => {
   assert.equal((await call("me", { cookie })).person, null); assert.equal((await call("review", { cookie, body: { film: MARY, body: "Twenty letters and a few more." } })).status, 401);
 });
 
+test("an optional PIN: asked only of those who set one, only after everything else was right", async () => {
+  const who = { email: "with.pin@gmail.com", name: "Asha Pin" }, cookie = await join(who), enter = (more) => call("join", { body: form({ ...who, ...more }) }), kept = async () => (await db.query("select pin from people where email_key = 'withpin@gmail.com'")).rows[0].pin;
+  assert.equal((await call("me", { cookie })).person.pin, false); assert.equal((await enter()).status, 200);
+  for (const pin of ["123", "12345", "12a4", 4821, null, undefined, "1111", "1234", "9876", "\u0661\u0662\u0667\u0664"]) assert.equal((await call("pin", { cookie, body: { pin } })).status, 400, String(pin));
+  assert.equal((await call("pin", { body: { pin: "4821" } })).status, 401); assert.equal(await kept(), null);
+  await db.query("delete from hits");
+  assert.equal((await call("pin", { cookie, body: { pin: "4821" } })).pin, true); assert.equal((await call("me", { cookie })).person.pin, true); assert.ok(!(await kept()).includes("4821"));
+  const ask = await enter(); assert.equal(ask.pin, true); assert.equal(ask.joined, false); assert.equal(ask.cookie, undefined); assert.deepEqual(Object.keys(ask).filter((k) => ask[k] !== undefined && k !== "set"), ["status", "joined", "pin"]);
+  const clash = await enter({ name: "Someone Else", pin: "4821" }); assert.equal(clash.status, 409); assert.equal(clash.pin, undefined, "wrong details never tell that there is a PIN");
+  for (const pin of ["", "48210", 4821, null, ["4821"]]) { const r = await enter({ pin }); assert.equal(r.status, 400, JSON.stringify(pin)); assert.equal(r.cookie, undefined); }
+  const forged = await enter({ proof: await kept() }); assert.equal(forged.joined, false); assert.equal(forged.cookie, undefined);
+  const no = await enter({ pin: "4822" }); assert.equal(no.status, 403); assert.equal(no.cookie, undefined);
+  await db.query("delete from hits where key like 'email:%'");
+  const yes = await enter({ pin: "4821", back: true }); assert.equal(yes.status, 200); assert.equal((await call("me", { cookie: yes.cookie })).person.name, "Asha Pin");
+  // Ten tries a day, however slowly somebody goes.
+  const tries = []; for (let i = 0; i < 10; i++) { await db.query("delete from hits where key like 'email:%'"); tries.push((await enter({ pin: String(5000 + i) })).status); }
+  assert.deepEqual([tries[0], tries.at(-1)], [403, 429]); await db.query("delete from hits where key like 'email:%'"); assert.equal((await enter({ pin: "4821" })).status, 429);
+  await db.query("delete from hits"); assert.equal((await call("pin", { cookie, body: { pin: "" } })).pin, false); assert.equal((await enter()).status, 200); assert.equal((await enter()).joined, true);
+  await call("pin", { cookie, body: { pin: "4821" } }); const clear = async (email) => (await db.query("select clear_pin($1) r", [{ email }])).rows[0].r.cleared;
+  assert.equal(await clear("nobody.here@gmail.com"), 0); assert.equal(await clear("WithPin+x@gmail.com"), 1); assert.equal((await enter()).joined, true);
+});
+
 test("members are recognised by either email, as one person; nobody can claim it themselves", async () => {
   const cookie = await join({ email: "naqaab.member@gmail.com" }); assert.equal((await call("me", { cookie })).person.member, true);
   await call("ratings", { cookie, body: { ratings: { [MARY]: 5 } } });
@@ -301,7 +323,7 @@ test("other websites, huge and broken requests are refused", async () => {
 });
 
 test("visitors' keys can't touch the tables or the functions", async () => {
-  for (const role of ["anon", "authenticated"]) for (const sql of ["select * from people", "insert into member_emails values ('x', 'y')", "select count_votes('{}')", "select whoami('{}')", "select voting_open()", "select set_members('{}')", "select set_prize('{}')", "select like_review('{}')", "select judge_review('{}')", "select open_reports('{}')", "select * from review_likes", "select * from review_reports", "select * from faces", "select save_face('{}')", "select face_picture('{}')", "select seen_counts('{}')", "select sign_out('{}')"]) {
+  for (const role of ["anon", "authenticated"]) for (const sql of ["select * from people", "insert into member_emails values ('x', 'y')", "select count_votes('{}')", "select whoami('{}')", "select voting_open()", "select set_members('{}')", "select set_prize('{}')", "select like_review('{}')", "select judge_review('{}')", "select open_reports('{}')", "select * from review_likes", "select * from review_reports", "select * from faces", "select save_face('{}')", "select face_picture('{}')", "select seen_counts('{}')", "select sign_out('{}')", "select save_pin('{}')", "select clear_pin('{}')", "select join_rewind('{}')"]) {
     await db.exec(`set role ${role}`); await assert.rejects(db.query(sql), /permission denied/, `${role}: ${sql}`); await db.exec("reset role");
   }
 });
