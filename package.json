@@ -14,5 +14,8 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.6.4",
     "supabase": "^3.8.0"
+  },
+  "dependencies": {
+    "@vercel/speed-insights": "^2.1.1"
   }
 }
