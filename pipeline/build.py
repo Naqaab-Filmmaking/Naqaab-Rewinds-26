@@ -433,7 +433,7 @@ def mark(name, *parts):
 def guard(html):
     """Tells the browser which scripts belong to this page, by their fingerprints. Anything that somebody might manage to slip in, in a review or a name, is never run."""
     own = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in re.findall(r"<script>(.*?)</script>", html, re.S))
-    rule = f"default-src 'none'; script-src 'self' {own}; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self' https://v3-cinemeta.strem.io https://cinemeta-live.strem.io https://en.wikipedia.org; form-action 'self'; base-uri 'none'"
+    rule = f"default-src 'none'; script-src 'self' {own} https://va.vercel-scripts.com; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self' https://v3-cinemeta.strem.io https://cinemeta-live.strem.io https://en.wikipedia.org https://va.vercel-scripts.com; form-action 'self'; base-uri 'none'"
     assert html.count("<!--GUARD-->") == 1; return html.replace("<!--GUARD-->", f'<meta http-equiv="Content-Security-Policy" content="{rule}">')
 SHAPE = {}; MARKS = mark("club", DRAWN["club"]) + mark("title", DRAWN["title"][:7], DRAWN["title"][7:])
 page = web("page.html").replace("/*STYLES*/", web("styles.css")).replace("/*OPENING*/", web("opening.js").replace("/*LETTERS*/", json.dumps(DRAWN, separators=(",", ":")))).replace("/*SCRIPT*/", web("app.js").replace("/*SWIRL*/", web("swirl.js")).replace("/*GUESS*/", web("guess.js")).replace("/*VOTE*/", web("vote.js"))).replace("<!--MARKS-->", MARKS).replace("/*STAMP*/", data["stamp"]).replace("--nav:0px", f"--nav:0px;--club:{SHAPE['club']};--title:{SHAPE['title']}")
